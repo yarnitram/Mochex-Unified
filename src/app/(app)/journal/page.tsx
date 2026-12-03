@@ -4,7 +4,7 @@ import { TradeJournal } from "@/components/journal/trade-journal";
 
 export const dynamic = "force-dynamic";
 
-export default async function JournalPage() {
+export default async function JournalPage({ searchParams }: { searchParams: Promise<{ focus?: string }> }) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -18,7 +18,11 @@ export default async function JournalPage() {
     getAccounts(supabase, user),
     getTags(supabase),
   ]);
-  const activeAccount = accounts[0] ?? null;
+  const { focus } = await searchParams;
+  const focused = focus && /^[A-Za-z0-9-]{1,80}$/.test(focus)
+    ? await supabase.from("trades").select("account_id").eq("id", focus).maybeSingle()
+    : null;
+  const activeAccount = accounts.find((account) => account.id === focused?.data?.account_id) ?? accounts[0] ?? null;
   const [trades, riskSettings] = await Promise.all([
     activeAccount ? getTrades(supabase, activeAccount.id) : Promise.resolve([]),
     activeAccount ? getRiskSettings(supabase, activeAccount.id) : Promise.resolve(null),

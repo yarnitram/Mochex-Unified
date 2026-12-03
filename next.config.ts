@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   typescript: {
     // Typechecking is strictly enforced in CI via `npx tsc --noEmit` prior to Docker build.
     // Skipping duplicate typechecking inside `next build` saves ~600MB RAM on Proxmox LXC.

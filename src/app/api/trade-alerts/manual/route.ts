@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { calculateTradePnl } from "@/lib/trade-calc";
-import { createTrade } from "@/lib/trade-ops";
-import { sideForTrigger } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -11,33 +9,6 @@ const posOrNull = (v: unknown) => {
   const n = numOrNull(v);
   return n != null && Number.isFinite(n) && n > 0 ? n : null;
 };
-
-async function resolveAccountId(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string
-): Promise<string | null> {
-  const { data } = await supabase
-    .from("accounts")
-    .select("id")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (data) return (data as { id: string }).id;
-
-  const { data: created } = await supabase
-    .from("accounts")
-    .insert({
-      user_id: userId,
-      name: "Default",
-      broker: "Manual",
-      starting_balance: 0,
-      current_balance: 0,
-    })
-    .select("id")
-    .single();
-  return created ? (created as { id: string }).id : null;
-}
 
 /**
  * POST /api/trade-alerts/manual
@@ -102,7 +73,8 @@ export async function POST(request: Request) {
       exitPrice,
       direction,
       posOrNull(b.margin_usd) ?? 1,
-      posOrNull(b.leverage)
+      posOrNull(b.leverage),
+      { entry_price: entryPrice, stop_loss: numOrNull(b.stop_loss), take_profit: numOrNull(b.take_profit), trigger_direction: direction }
     );
     pnlUsd = pnl.realizedPnlUsd;
     pnlPct = pnl.realizedPnlPct;
@@ -165,47 +137,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
 
-  // If created as pre-closed, log to Journal
-  if (isClosed && exitPrice != null) {
-    try {
-      const accountId = await resolveAccountId(supabase, user.id);
-      if (accountId) {
-        const side = sideForTrigger(direction);
-        const lev = posOrNull(b.leverage) ?? 1;
-        const margin = posOrNull(b.margin_usd) ?? 1;
-        const notional = margin * lev;
-        const size = notional / entryPrice;
-
-        await createTrade(supabase, {
-          account_id: accountId,
-          symbol,
-          direction: side,
-          size,
-          entry_price: entryPrice,
-          exit_price: exitPrice,
-          stop_price: numOrNull(b.stop_loss),
-          fees: 0,
-          entry_time: nowIso,
-          exit_time: nowIso,
-          tags: ["Manual Trade"],
-          screenshot_url: screenshotUrls[0] ?? null,
-          screenshot_urls: screenshotUrls,
-          post_trade_review: [
-            "Manually logged closed trade.",
-            `Entry: ${entryPrice} | Exit: ${exitPrice}`,
-            `Margin: $${margin} | Leverage: ${lev}x`,
-            pnlUsd != null ? `PnL: $${pnlUsd.toFixed(2)} (${(pnlPct! * 100).toFixed(2)}%)` : "",
-            closeNotes ? `Notes: ${closeNotes}` : "",
-          ]
-            .filter(Boolean)
-            .join("\n"),
-          leverage: lev,
-        });
-      }
-    } catch (err) {
-      console.error("Failed to write manual trade to journal:", err);
-    }
-  }
-
+  // Closed inserts are journaled atomically by the database trigger.
   return NextResponse.json({ ok: true, alert: data });
 }

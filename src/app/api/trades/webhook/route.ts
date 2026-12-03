@@ -939,6 +939,12 @@ export async function POST(request: Request) {
       );
     }
 
+    if (current.status === "closed") {
+      const { data: journal } = await adminClient.from("trades").select("id").eq("source_trade_alert_id", current.id).maybeSingle();
+      return NextResponse.json({ ok: true, action: "close", alreadyClosed: true, trade_id: current.id,
+        journal_trade_id: journal?.id ?? null, alert: current });
+    }
+
     const rawReason = String(
       body.closed_reason ?? body.reason ?? body.action ?? "manual_close"
     )
@@ -983,7 +989,8 @@ export async function POST(request: Request) {
       exitPrice > 0 ? exitPrice : null,
       effDirection,
       effMargin,
-      effLeverage
+      effLeverage,
+      current
     );
 
     const nowIso = new Date().toISOString();
@@ -1003,6 +1010,8 @@ export async function POST(request: Request) {
       realized_pnl_usd: pnl.realizedPnlUsd,
       realized_pnl_pct: pnl.realizedPnlPct,
       closed_at: nowIso,
+      margin_usd: effMargin,
+      leverage: effLeverage,
     };
 
     const { data: closedAlert, error: closeErr } = await adminClient
@@ -1010,69 +1019,24 @@ export async function POST(request: Request) {
       .update(closeUpdates)
       .eq("id", current.id)
       .eq("user_id", userId)
+      .eq("status", "active")
       .select("*")
-      .single();
+      .maybeSingle();
 
     if (closeErr) {
       return NextResponse.json({ error: closeErr.message }, { status: 400 });
     }
 
-    const tradeSide = sideForTrigger(effDirection, current);
-    let journalTradeId: string | null = null;
-
-    // Log to Trade Journal (`trades` table)
-    if (effEntry > 0 && exitPrice && exitPrice > 0) {
-      try {
-        const accountId = await resolveAccountId(adminClient, userId);
-        if (accountId) {
-          const notional = effMargin * effLeverage;
-          const size = notional / effEntry;
-          const reasonTag =
-            closedReason === "tp_hit"
-              ? "TP Hit"
-              : closedReason === "sl_hit"
-              ? "SL Hit"
-              : "Bot Trade";
-          const tags = parseTagsInput(body.tags ?? body.tag, [
-            "Bot Trade",
-            reasonTag,
-          ]);
-
-          const createdJournal = await createTrade(
-            adminClient as never,
-            {
-              account_id: accountId,
-              symbol: current.symbol,
-              direction: tradeSide,
-              size,
-              entry_price: effEntry,
-              exit_price: exitPrice,
-              stop_price: current.stop_loss ? Number(current.stop_loss) : null,
-              fees: numOrNull(body.fees ?? body.fee) ?? 0,
-              entry_time: current.fired_at || current.created_at || nowIso,
-              exit_time: nowIso,
-              tags,
-              post_trade_review: [
-                `Closed via Bot API (${reasonTag}).`,
-                `Entry: ${effEntry} | Exit: ${exitPrice}`,
-                `Margin: $${effMargin} | Leverage: ${effLeverage}x`,
-                pnl.realizedPnlUsd != null
-                  ? `PnL: $${pnl.realizedPnlUsd.toFixed(2)} (${((pnl.realizedPnlPct ?? 0) * 100).toFixed(2)}%)`
-                  : "",
-                closeNotes ? `Notes: ${closeNotes}` : "",
-              ]
-                .filter(Boolean)
-                .join("\n"),
-              leverage: effLeverage,
-            },
-            userId
-          );
-          journalTradeId = createdJournal.id;
-        }
-      } catch (err) {
-        console.error("Failed to write bot closed trade to journal:", err);
-      }
+    if (!closedAlert) {
+      const { data: persisted } = await adminClient.from("trade_alerts").select("*").eq("id", current.id).eq("user_id", userId).single();
+      const { data: journal } = await adminClient.from("trades").select("id").eq("source_trade_alert_id", current.id).maybeSingle();
+      return NextResponse.json({ ok: true, action: "close", alreadyClosed: true, trade_id: current.id,
+        journal_trade_id: journal?.id ?? null, alert: persisted });
     }
+    const tradeSide = sideForTrigger(effDirection, current);
+    const { data: journalRow } = await adminClient.from("trades").select("id")
+      .eq("source_trade_alert_id", current.id).maybeSingle();
+    const journalTradeId = journalRow?.id ?? null;
 
     if (shouldNotify) {
       await dispatchBotNotifications({
