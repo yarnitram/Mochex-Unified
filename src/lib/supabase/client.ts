@@ -1,4 +1,5 @@
 import { createBrowserClient } from "@supabase/ssr";
+import { AUTH_COOKIE_NAME } from "./auth-cookie";
 
 /**
  * Browser-side Supabase client.
@@ -21,7 +22,9 @@ export function createClient() {
   if (!supabaseUrl || !supabaseAnonKey) {
     throw new Error("Mochex Unified requires its own Supabase URL and anon key.");
   }
-  return createBrowserClient(supabaseUrl, supabaseAnonKey);
+  return createBrowserClient(supabaseUrl, supabaseAnonKey, {
+    cookieOptions: { name: AUTH_COOKIE_NAME },
+  });
 }
 
 export type SupabaseClientType = ReturnType<typeof createClient>;

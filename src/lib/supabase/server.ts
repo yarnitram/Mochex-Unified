@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { createClient as createServiceClientJs, type SupabaseClient } from "@supabase/supabase-js";
+import { AUTH_COOKIE_NAME } from "./auth-cookie";
 
 export function getSupabaseConfig() {
   const url =
@@ -34,6 +35,7 @@ export async function createClient() {
   }
 
   return createServerClient(url, anonKey, {
+    cookieOptions: { name: AUTH_COOKIE_NAME },
     cookies: {
       getAll() {
         return cookieStore.getAll();

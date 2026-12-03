@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { getSupabaseConfig } from "@/lib/supabase/server";
 import { getSupabaseConfig as getMiddlewareConfig } from "@/lib/supabase/middleware";
 import { createClient as createBrowserClient, getBrowserSupabaseConfig } from "@/lib/supabase/client";
+import { AUTH_COOKIE_NAME } from "@/lib/supabase/auth-cookie";
 
 const names = [
   "NEXT_PUBLIC_SUPABASE_URL",
@@ -43,5 +44,6 @@ describe("isolated Supabase configuration", () => {
     expect(getSupabaseConfig().url).toBe("http://host.docker.internal:54321");
     expect(getMiddlewareConfig().url).toBe("http://host.docker.internal:54321");
     expect(getBrowserSupabaseConfig().supabaseUrl).toBe("http://127.0.0.1:54321");
+    expect((createBrowserClient().auth as unknown as { storageKey: string }).storageKey).toBe(AUTH_COOKIE_NAME);
   });
 });
