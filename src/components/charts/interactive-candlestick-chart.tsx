@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable react-hooks/refs, react-hooks/set-state-in-effect, @typescript-eslint/no-explicit-any */
 
-import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo, useImperativeHandle, forwardRef } from "react";
 import {
   createChart,
   ColorType,
@@ -111,6 +111,32 @@ interface Props {
   showOverlayToggle?: boolean;
   maxLeverage?: number | null;
   onIntervalChange?: (interval: string) => void;
+  terminalMode?: boolean;
+  onTerminalStatusChange?: (status: ChartTerminalStatus) => void;
+}
+
+export interface ChartTerminalStatus {
+  activeTool: DrawingTool;
+  emas: { ema20: boolean; ema50: boolean; ema100: boolean; ema200: boolean };
+  replayIndex: number | null;
+  replayCount: number;
+  replayPlaying: boolean;
+  drawings: Array<{ id: string; type: ChartDrawing["type"] }>;
+  price: number | null;
+  loading: boolean;
+}
+
+export interface ChartTerminalHandle {
+  selectTool: (tool: DrawingTool) => void;
+  toggleEma: (period: 20 | 50 | 100 | 200) => void;
+  openScript: () => void;
+  startReplay: () => void;
+  stepReplay: (delta: number) => void;
+  toggleReplay: () => void;
+  seekReplay: (index: number) => void;
+  exitReplay: () => void;
+  selectDrawing: (id: string) => void;
+  clearDrawings: () => void;
 }
 
 const INTERVALS = [
@@ -235,7 +261,7 @@ export type DragState =
       initialShape: RiskRewardShape;
     };
 
-export function InteractiveCandlestickChart({
+export const InteractiveCandlestickChart = forwardRef<ChartTerminalHandle, Props>(function InteractiveCandlestickChart({
   symbol,
   setup,
   height = 450,
@@ -243,7 +269,9 @@ export function InteractiveCandlestickChart({
   showOverlayToggle = true,
   maxLeverage: initialMaxLeverage,
   onIntervalChange,
-}: Props) {
+  terminalMode = false,
+  onTerminalStatusChange,
+}, ref) {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candlestickSeriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -644,6 +672,49 @@ export function InteractiveCandlestickChart({
     setLastCandle(candles.at(-1) ?? null);
   }, []);
 
+  useImperativeHandle(ref, () => ({
+    selectTool(tool) {
+      setActiveTool(tool);
+      setRectStart(null);
+      setTrendlineStart(null);
+      setFibStart(null);
+      setPathPoints([]);
+    },
+    toggleEma(period) {
+      const key = `ema${period}` as keyof typeof activeEmas;
+      setActiveEmas((current) => ({ ...current, [key]: !current[key] }));
+    },
+    openScript() { setIsScriptModalOpen(true); },
+    startReplay() {
+      if (candlesRef.current.length > 1) {
+        setReplayIndex(Math.max(0, Math.floor(candlesRef.current.length * 0.6) - 1));
+      }
+    },
+    stepReplay(delta) {
+      setReplayIndex((index) => index === null ? null : Math.max(0, Math.min(candlesRef.current.length - 1, index + delta)));
+    },
+    toggleReplay() { setReplayPlaying((playing) => !playing); },
+    seekReplay(index) {
+      setReplayIndex(Math.max(0, Math.min(candlesRef.current.length - 1, index)));
+    },
+    exitReplay,
+    selectDrawing(id) { setSelectedId(id); setActiveTool("select"); },
+    clearDrawings() { saveDrawings([]); setSelectedId(null); },
+  }));
+
+  useEffect(() => {
+    onTerminalStatusChange?.({
+      activeTool,
+      emas: activeEmas,
+      replayIndex,
+      replayCount: candlesRef.current.length,
+      replayPlaying,
+      drawings: drawings.map(({ id, type }) => ({ id, type })),
+      price: lastCandle?.close ?? null,
+      loading,
+    });
+  }, [activeTool, activeEmas, replayIndex, replayPlaying, drawings, lastCandle, loading, onTerminalStatusChange]);
+
   // Initialize TradingView chart instance once on mount
   useEffect(() => {
     if (!chartContainerRef.current) return;
@@ -653,7 +724,7 @@ export function InteractiveCandlestickChart({
     const chart = createChart(chartContainerRef.current, {
       height,
       layout: {
-        background: { type: ColorType.Solid, color: "#0c0a17" },
+        background: { type: ColorType.Solid, color: terminalMode ? "#0b111a" : "#0c0a17" },
         textColor: "#94a3b8",
         fontSize: 12,
         fontFamily: "Inter, Roboto, sans-serif",
@@ -824,9 +895,10 @@ export function InteractiveCandlestickChart({
         if (isDisposedRef.current || !chartRef.current) return;
         if (!entries || entries.length === 0) return;
         const width = Math.floor(entries[0].contentRect.width);
+        const observedHeight = Math.floor(entries[0].contentRect.height);
         if (width > 0 && chartRef.current && !isDisposedRef.current) {
           try {
-            chartRef.current.applyOptions({ width });
+            chartRef.current.applyOptions({ width, ...(terminalMode && observedHeight > 0 ? { height: observedHeight } : {}) });
             setRenderTick((t) => t + 1);
           } catch {
             // Chart or canvas might be disposed
@@ -842,6 +914,7 @@ export function InteractiveCandlestickChart({
       try {
         chartRef.current.applyOptions({
           width: chartContainerRef.current.clientWidth,
+          ...(terminalMode && chartContainerRef.current.clientHeight > 0 ? { height: chartContainerRef.current.clientHeight } : {}),
         });
         setRenderTick((t) => t + 1);
       } catch {
@@ -875,7 +948,7 @@ export function InteractiveCandlestickChart({
         }
       }
     };
-  }, []);
+  }, [terminalMode]);
 
   // Synchronize dynamic custom formula/indicator script series with chart
   useEffect(() => {
@@ -1606,8 +1679,11 @@ export function InteractiveCandlestickChart({
   }, [showPriceLadder, activeCandle, computedDecimals]);
 
   return (
-    <div className="w-full bg-panel border border-line rounded-2xl overflow-hidden shadow-2xl flex flex-col">
+    <div className={terminalMode
+      ? "h-full min-h-0 w-full overflow-hidden bg-[#0b111a] flex flex-col"
+      : "w-full bg-panel border border-line rounded-2xl overflow-hidden shadow-2xl flex flex-col"}>
       {/* Header Controls Bar */}
+      {!terminalMode && (
       <div className="px-4 py-2.5 bg-panel-soft/80 border-b border-line flex flex-wrap items-center justify-between gap-3">
         {/* Symbol, Price, & Countdown Timer Display */}
         <div className="flex flex-wrap items-center gap-3">
@@ -2082,9 +2158,10 @@ export function InteractiveCandlestickChart({
           </button>
         </div>
       </div>
+      )}
 
       {/* Chart Canvas & Price Ladder Flex Container */}
-      <div className="relative w-full flex-1 min-h-[300px] flex">
+      <div className={`relative w-full flex-1 flex ${terminalMode ? "min-h-0" : "min-h-[300px]"}`}>
         <div className="relative flex-1 h-full min-w-0">
         {loading && (
           <div className="absolute inset-0 bg-paper/60 backdrop-blur-xs z-10 flex items-center justify-center">
@@ -3189,4 +3266,4 @@ export function InteractiveCandlestickChart({
       />
     </div>
   );
-}
+});
