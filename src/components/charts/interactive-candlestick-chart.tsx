@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable react-hooks/refs, react-hooks/set-state-in-effect, @typescript-eslint/no-explicit-any */
 
-import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo, useImperativeHandle, forwardRef } from "react";
 import {
   createChart,
   ColorType,
@@ -19,6 +19,7 @@ import { CandleData } from "@/app/api/mexc/kline/route";
 import { fmtPx, cleanSymbol } from "@/lib/format";
 import { ChartScriptEditorModal } from "./chart-script-editor-modal";
 import { ScriptPlot, executeChartScript } from "@/lib/chart-script-engine";
+import { CHART_INDICATORS, chartIndicatorStorageKey, parseActiveIndicatorIds } from "@/lib/chart-indicator-library";
 
 export interface TradeSetupOverlay {
   symbol: string;
@@ -111,6 +112,34 @@ interface Props {
   showOverlayToggle?: boolean;
   maxLeverage?: number | null;
   onIntervalChange?: (interval: string) => void;
+  terminalMode?: boolean;
+  onTerminalStatusChange?: (status: ChartTerminalStatus) => void;
+}
+
+export interface ChartTerminalStatus {
+  activeTool: DrawingTool;
+  emas: { ema20: boolean; ema50: boolean; ema100: boolean; ema200: boolean };
+  replayIndex: number | null;
+  replayCount: number;
+  replayPlaying: boolean;
+  drawings: Array<{ id: string; type: ChartDrawing["type"] }>;
+  price: number | null;
+  loading: boolean;
+  activeIndicatorIds: string[];
+}
+
+export interface ChartTerminalHandle {
+  selectTool: (tool: DrawingTool) => void;
+  toggleEma: (period: 20 | 50 | 100 | 200) => void;
+  openScript: () => void;
+  startReplay: () => void;
+  stepReplay: (delta: number) => void;
+  toggleReplay: () => void;
+  seekReplay: (index: number) => void;
+  exitReplay: () => void;
+  selectDrawing: (id: string) => void;
+  clearDrawings: () => void;
+  toggleIndicator: (id: string) => void;
 }
 
 const INTERVALS = [
@@ -235,7 +264,7 @@ export type DragState =
       initialShape: RiskRewardShape;
     };
 
-export function InteractiveCandlestickChart({
+export const InteractiveCandlestickChart = forwardRef<ChartTerminalHandle, Props>(function InteractiveCandlestickChart({
   symbol,
   setup,
   height = 450,
@@ -243,7 +272,9 @@ export function InteractiveCandlestickChart({
   showOverlayToggle = true,
   maxLeverage: initialMaxLeverage,
   onIntervalChange,
-}: Props) {
+  terminalMode = false,
+  onTerminalStatusChange,
+}, ref) {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candlestickSeriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -379,8 +410,24 @@ export function InteractiveCandlestickChart({
   const [isScriptModalOpen, setIsScriptModalOpen] = useState<boolean>(false);
   const [customScript, setCustomScript] = useState<string>("");
   const [customPlots, setCustomPlots] = useState<ScriptPlot[]>([]);
+  const [activeIndicatorIds, setActiveIndicatorIds] = useState<string[]>([]);
+  const [indicatorsLoaded, setIndicatorsLoaded] = useState(false);
+  const [indicatorPlots, setIndicatorPlots] = useState<ScriptPlot[]>([]);
   const customSeriesRefs = useRef<Array<ISeriesApi<"Line">>>([]);
   const scriptStorageKey = `mochex_custom_script_${cleanSym}`;
+  const indicatorStorageKey = chartIndicatorStorageKey(cleanSym);
+
+  useEffect(() => {
+    try { setActiveIndicatorIds(parseActiveIndicatorIds(localStorage.getItem(indicatorStorageKey))); }
+    catch { setActiveIndicatorIds([]); }
+    setIndicatorsLoaded(true);
+  }, [indicatorStorageKey]);
+
+  useEffect(() => {
+    if (!indicatorsLoaded) return;
+    try { localStorage.setItem(indicatorStorageKey, JSON.stringify(activeIndicatorIds)); }
+    catch { /* Optional browser preference. */ }
+  }, [indicatorStorageKey, activeIndicatorIds, indicatorsLoaded]);
 
   // Load saved drawings from LocalStorage
   useEffect(() => {
@@ -644,6 +691,66 @@ export function InteractiveCandlestickChart({
     setLastCandle(candles.at(-1) ?? null);
   }, []);
 
+  useImperativeHandle(ref, () => ({
+    selectTool(tool) {
+      setActiveTool(tool);
+      setRectStart(null);
+      setTrendlineStart(null);
+      setFibStart(null);
+      setPathPoints([]);
+    },
+    toggleEma(period) {
+      const key = `ema${period}` as keyof typeof activeEmas;
+      setActiveEmas((current) => ({ ...current, [key]: !current[key] }));
+    },
+    openScript() { setIsScriptModalOpen(true); },
+    startReplay() {
+      if (candlesRef.current.length > 1) {
+        setReplayIndex(Math.max(0, Math.floor(candlesRef.current.length * 0.6) - 1));
+      }
+    },
+    stepReplay(delta) {
+      setReplayIndex((index) => index === null ? null : Math.max(0, Math.min(candlesRef.current.length - 1, index + delta)));
+    },
+    toggleReplay() { setReplayPlaying((playing) => !playing); },
+    seekReplay(index) {
+      setReplayIndex(Math.max(0, Math.min(candlesRef.current.length - 1, index)));
+    },
+    exitReplay,
+    selectDrawing(id) { setSelectedId(id); setActiveTool("select"); },
+    clearDrawings() { saveDrawings([]); setSelectedId(null); },
+    toggleIndicator(id) {
+      if (!CHART_INDICATORS.some((indicator) => indicator.id === id)) return;
+      setActiveIndicatorIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+    },
+  }));
+
+  useEffect(() => {
+    onTerminalStatusChange?.({
+      activeTool,
+      emas: activeEmas,
+      replayIndex,
+      replayCount: candlesRef.current.length,
+      replayPlaying,
+      drawings: drawings.map(({ id, type }) => ({ id, type })),
+      price: lastCandle?.close ?? null,
+      loading,
+      activeIndicatorIds,
+    });
+  }, [activeTool, activeEmas, replayIndex, replayPlaying, drawings, lastCandle, loading, activeIndicatorIds, onTerminalStatusChange]);
+
+  useEffect(() => {
+    const bars = replayIndex === null ? candlesRef.current : candlesRef.current.slice(0, replayIndex + 1);
+    const plots: ScriptPlot[] = [];
+    for (const id of activeIndicatorIds) {
+      const indicator = CHART_INDICATORS.find((item) => item.id === id);
+      if (!indicator || bars.length === 0) continue;
+      const result = executeChartScript(indicator.code, bars);
+      if (result.success) plots.push(...result.plots.map((plot) => ({ ...plot, id: `${id}:${plot.id}` })));
+    }
+    setIndicatorPlots(plots);
+  }, [activeIndicatorIds, lastCandle, replayIndex]);
+
   // Initialize TradingView chart instance once on mount
   useEffect(() => {
     if (!chartContainerRef.current) return;
@@ -653,7 +760,7 @@ export function InteractiveCandlestickChart({
     const chart = createChart(chartContainerRef.current, {
       height,
       layout: {
-        background: { type: ColorType.Solid, color: "#0c0a17" },
+        background: { type: ColorType.Solid, color: terminalMode ? "#0b111a" : "#0c0a17" },
         textColor: "#94a3b8",
         fontSize: 12,
         fontFamily: "Inter, Roboto, sans-serif",
@@ -824,9 +931,10 @@ export function InteractiveCandlestickChart({
         if (isDisposedRef.current || !chartRef.current) return;
         if (!entries || entries.length === 0) return;
         const width = Math.floor(entries[0].contentRect.width);
+        const observedHeight = Math.floor(entries[0].contentRect.height);
         if (width > 0 && chartRef.current && !isDisposedRef.current) {
           try {
-            chartRef.current.applyOptions({ width });
+            chartRef.current.applyOptions({ width, ...(terminalMode && observedHeight > 0 ? { height: observedHeight } : {}) });
             setRenderTick((t) => t + 1);
           } catch {
             // Chart or canvas might be disposed
@@ -842,6 +950,7 @@ export function InteractiveCandlestickChart({
       try {
         chartRef.current.applyOptions({
           width: chartContainerRef.current.clientWidth,
+          ...(terminalMode && chartContainerRef.current.clientHeight > 0 ? { height: chartContainerRef.current.clientHeight } : {}),
         });
         setRenderTick((t) => t + 1);
       } catch {
@@ -875,7 +984,7 @@ export function InteractiveCandlestickChart({
         }
       }
     };
-  }, []);
+  }, [terminalMode]);
 
   // Synchronize dynamic custom formula/indicator script series with chart
   useEffect(() => {
@@ -894,17 +1003,20 @@ export function InteractiveCandlestickChart({
     customSeriesRefs.current = [];
 
     // Add new series for each custom plot
-    if (customPlots && customPlots.length > 0 && !isDisposedRef.current && chartRef.current) {
-      customPlots.forEach((plot) => {
+    if (!isDisposedRef.current && chartRef.current) {
+      const oscillatorPanes = new Map<string, number>();
+      [...customPlots, ...indicatorPlots].forEach((plot) => {
         try {
           if (isDisposedRef.current || !chartRef.current) return;
+          const group = plot.id.split(":")[0];
+          if (plot.pane === "oscillator" && !oscillatorPanes.has(group)) oscillatorPanes.set(group, oscillatorPanes.size + 1);
           const series = chartRef.current.addSeries(LineSeries, {
             color: plot.color,
             lineWidth: (plot.lineWidth || 2) as 1 | 2 | 3 | 4,
             title: plot.title,
             priceLineVisible: false,
             crosshairMarkerVisible: true,
-          });
+          }, plot.pane === "oscillator" ? oscillatorPanes.get(group) : 0);
           series.setData(plot.data);
           customSeriesRefs.current.push(series);
         } catch (e) {
@@ -912,7 +1024,7 @@ export function InteractiveCandlestickChart({
         }
       });
     }
-  }, [customPlots]);
+  }, [customPlots, indicatorPlots]);
 
   // Dynamically apply height changes without disposing/recreating the chart
   useEffect(() => {
@@ -1606,8 +1718,11 @@ export function InteractiveCandlestickChart({
   }, [showPriceLadder, activeCandle, computedDecimals]);
 
   return (
-    <div className="w-full bg-panel border border-line rounded-2xl overflow-hidden shadow-2xl flex flex-col">
+    <div className={terminalMode
+      ? "h-full min-h-0 w-full overflow-hidden bg-[#0b111a] flex flex-col"
+      : "w-full bg-panel border border-line rounded-2xl overflow-hidden shadow-2xl flex flex-col"}>
       {/* Header Controls Bar */}
+      {!terminalMode && (
       <div className="px-4 py-2.5 bg-panel-soft/80 border-b border-line flex flex-wrap items-center justify-between gap-3">
         {/* Symbol, Price, & Countdown Timer Display */}
         <div className="flex flex-wrap items-center gap-3">
@@ -2082,9 +2197,10 @@ export function InteractiveCandlestickChart({
           </button>
         </div>
       </div>
+      )}
 
       {/* Chart Canvas & Price Ladder Flex Container */}
-      <div className="relative w-full flex-1 min-h-[300px] flex">
+      <div className={`relative w-full flex-1 flex ${terminalMode ? "min-h-0" : "min-h-[300px]"}`}>
         <div className="relative flex-1 h-full min-w-0">
         {loading && (
           <div className="absolute inset-0 bg-paper/60 backdrop-blur-xs z-10 flex items-center justify-center">
@@ -3189,4 +3305,4 @@ export function InteractiveCandlestickChart({
       />
     </div>
   );
-}
+});

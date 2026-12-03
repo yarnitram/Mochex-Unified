@@ -5,6 +5,7 @@ export interface ScriptPlotOptions {
   title?: string;
   color?: string;
   lineWidth?: number;
+  pane?: "oscillator";
 }
 
 export interface ScriptPlot {
@@ -13,6 +14,7 @@ export interface ScriptPlot {
   color: string;
   lineWidth: number;
   data: Array<{ time: Time; value: number }>;
+  pane?: "oscillator";
 }
 
 export interface ExecutionResult {
@@ -271,10 +273,43 @@ export function executeChartScript(userCode: string, candles: CandleData[]): Exe
       color,
       lineWidth,
       data: formattedData,
+      pane: options?.pane,
     });
   };
 
   try {
+    if (/function\s+calculate\s*\(/.test(userCode)) {
+      const ta = {
+        sma, ema, rsi,
+        macd(values: number[], fastPeriod = 12, slowPeriod = 26, signalPeriod = 9) {
+          const fast = ema(values, fastPeriod);
+          const slow = ema(values, slowPeriod);
+          const macdLine = fast.map((value, index) => value - slow[index]);
+          const signal = ema(macdLine.map((value) => Number.isFinite(value) ? value : 0), signalPeriod);
+          return macdLine.map((value, index) => ({ macd: value, signal: signal[index], histogram: value - signal[index] }));
+        },
+        bollingerbands(values: number[], period = 20, deviation = 2) {
+          const basis = sma(values, period);
+          const spread = stddev(values, period);
+          return basis.map((middle, index) => ({ middle, upper: middle + deviation * spread[index], lower: middle - deviation * spread[index] }));
+        },
+        atr(highs: number[], lows: number[], closes: number[], period = 14) {
+          const ranges = highs.map((value, index) => index === 0 ? value - lows[index] : Math.max(value - lows[index], Math.abs(value - closes[index - 1]), Math.abs(lows[index] - closes[index - 1])));
+          return sma(ranges, period);
+        },
+      };
+      const runner = new Function("bars", "inputs", "ta", `${userCode}\nreturn calculate(bars, inputs, ta);`);
+      const result = runner(candles, {}, ta) as unknown;
+      const points = Array.isArray(result) ? result : result && typeof result === "object" && "data" in result ? (result as { data: unknown }).data : null;
+      if (!Array.isArray(points)) throw new Error("Mochex calculate() must return line data. Zone boxes and strategy outputs need their dedicated renderer.");
+      const values = points.map((point) => {
+        if (!point || typeof point !== "object") return null;
+        const row = point as { time?: number; value?: number };
+        return typeof row.time === "number" && typeof row.value === "number" && Number.isFinite(row.value) ? { time: row.time as Time, value: row.value } : null;
+      }).filter((point): point is { time: Time; value: number } => point !== null);
+      if (values.length === 0) throw new Error("Mochex calculate() returned no valid line points.");
+      return { success: true, plots: [{ id: `mochex_calculate_${Date.now()}`, title: "Mochex custom indicator", color: "#a78bfa", lineWidth: 2, data: values }], outputCount: 1 };
+    }
     // Create sandboxed runner function with math helpers
     const runner = new Function(
       "close",

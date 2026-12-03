@@ -228,3 +228,27 @@ textarea:focus-visible {
 .striped tbody tr:nth-child(even) {
   background: var(--stripe);
 }
+
+.terminal-header-button {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 4px;
+  padding: 0 8px;
+  color: #9ab0ca;
+  transition: background .15s, color .15s;
+}
+.terminal-header-button:hover { background: #1b2a3b; color: white; }
+.terminal-replay-button {
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #345987;
+  border-radius: 4px;
+  padding: 0 8px;
+  color: #c5d8f6;
+}
+.terminal-replay-button:hover { background: #20406f; }
