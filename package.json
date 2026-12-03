@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "chart:css": "tailwindcss -c tailwind.mochex.config.ts -i src/mochex/terminal.input.css -o src/mochex/terminal.css --minify",
+    "prebuild": "npm run chart:css",
+    "predev": "npm run chart:css",
     "dev": "next dev -p 3015",
     "build": "next build --webpack",
     "start": "next start -H 0.0.0.0 -p 3015",
@@ -23,6 +26,7 @@
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "recharts": "^3.10.1",
+    "technicalindicators": "^3.1.0",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
