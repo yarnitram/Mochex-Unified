@@ -26,7 +26,7 @@ const POLL_MS = (Number(args[intervalIdx + 1]) || 2) * 1000;
 
 // Load .env.local if present, fallback to process.env
 const env = loadDotEnv(path.join(ROOT, ".env.local"));
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
+const SUPABASE_URL = process.env.SUPABASE_SERVER_URL || env.SUPABASE_SERVER_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
 const FALLBACK_DISCORD_WEBHOOK = process.env.DISCORD_WEBHOOK_URL || env.DISCORD_WEBHOOK_URL;
 const FALLBACK_TELEGRAM_BOT = process.env.TELEGRAM_BOT_TOKEN || env.TELEGRAM_BOT_TOKEN;

@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable react-hooks/refs, react-hooks/set-state-in-effect, @typescript-eslint/no-explicit-any */
 
-import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo, useImperativeHandle, forwardRef } from "react";
 import {
   createChart,
   ColorType,
@@ -19,6 +19,9 @@ import { CandleData } from "@/app/api/mexc/kline/route";
 import { fmtPx, cleanSymbol } from "@/lib/format";
 import { ChartScriptEditorModal } from "./chart-script-editor-modal";
 import { ScriptPlot, executeChartScript } from "@/lib/chart-script-engine";
+import { CHART_INDICATORS, chartIndicatorStorageKey, parseActiveIndicatorIds } from "@/lib/chart-indicator-library";
+import { createAnchorDrawing, createRangeDrawing } from "@/lib/chart/drawing-factory";
+import { calculateFixedRangeVolumeProfile } from "@/lib/chart/volume-profile";
 
 export interface TradeSetupOverlay {
   symbol: string;
@@ -38,6 +41,7 @@ export interface RectangleShape {
   time2: number;
   price2: number;
   color: string;
+  variant?: "gann_box";
 }
 
 export interface PathShape {
@@ -45,6 +49,7 @@ export interface PathShape {
   type: "path";
   points: Array<{ time: number; price: number }>;
   color: string;
+  sourceTool?: "brush";
 }
 
 export interface TrendlineShape {
@@ -64,6 +69,49 @@ export interface RayShape {
   color: string;
 }
 
+export interface HorizontalLineShape {
+  id: string;
+  type: "horizontal_line";
+  price: number;
+  color: string;
+}
+
+export interface VerticalLineShape {
+  id: string;
+  type: "vertical_line";
+  time: number;
+  color: string;
+}
+
+export interface EllipseShape {
+  id: string;
+  type: "ellipse";
+  time1: number;
+  price1: number;
+  time2: number;
+  price2: number;
+  color: string;
+}
+
+export interface TextShape {
+  id: string;
+  type: "text";
+  time: number;
+  price: number;
+  text: string;
+  color: string;
+}
+
+export interface DateRangeShape {
+  id: string;
+  type: "date_range" | "fixed_range_volume_profile";
+  time1: number;
+  price1: number;
+  time2: number;
+  price2: number;
+  color: string;
+}
+
 export interface FibShape {
   id: string;
   type: "fibonacci";
@@ -72,6 +120,7 @@ export interface FibShape {
   time2: number;
   price2: number;
   color: string;
+  extensionAnchor?: { time: number; price: number };
 }
 
 export interface RiskRewardShape {
@@ -91,16 +140,32 @@ export type ChartDrawing =
   | PathShape
   | TrendlineShape
   | RayShape
+  | HorizontalLineShape
+  | VerticalLineShape
+  | EllipseShape
+  | TextShape
+  | DateRangeShape
   | FibShape
   | RiskRewardShape;
 
 export type DrawingTool =
   | "select"
   | "rectangle"
+  | "gann_box"
   | "path"
+  | "brush"
   | "trendline"
   | "ray"
+  | "horizontal_line"
+  | "vertical_line"
+  | "ellipse"
+  | "text"
+  | "date_range"
+  | "fixed_range_volume_profile"
+  | "long_position"
+  | "short_position"
   | "fibonacci"
+  | "trend_fib"
   | "risk_reward";
 
 interface Props {
@@ -111,6 +176,47 @@ interface Props {
   showOverlayToggle?: boolean;
   maxLeverage?: number | null;
   onIntervalChange?: (interval: string) => void;
+  terminalMode?: boolean;
+  onTerminalStatusChange?: (status: ChartTerminalStatus) => void;
+  isActivePane?: boolean;
+}
+
+export interface ChartTerminalStatus {
+  activeTool: DrawingTool;
+  emas: { ema20: boolean; ema50: boolean; ema100: boolean; ema200: boolean };
+  replayIndex: number | null;
+  replayCount: number;
+  replayPlaying: boolean;
+  drawings: Array<{ id: string; type: ChartDrawing["type"] }>;
+  price: number | null;
+  loading: boolean;
+  activeIndicatorIds: string[];
+  drawingsLocked: boolean;
+  drawingsHidden: boolean;
+  textDraft: string;
+  canUndo: boolean;
+  canRedo: boolean;
+  magnetActive: boolean;
+}
+
+export interface ChartTerminalHandle {
+  selectTool: (tool: DrawingTool) => void;
+  toggleEma: (period: 20 | 50 | 100 | 200) => void;
+  openScript: () => void;
+  startReplay: () => void;
+  stepReplay: (delta: number) => void;
+  toggleReplay: () => void;
+  seekReplay: (index: number) => void;
+  exitReplay: () => void;
+  selectDrawing: (id: string) => void;
+  clearDrawings: () => void;
+  undoDrawing: () => void;
+  redoDrawing: () => void;
+  toggleDrawingLock: () => void;
+  toggleDrawingVisibility: () => void;
+  toggleMagnet: () => void;
+  setTextDraft: (value: string) => void;
+  toggleIndicator: (id: string) => void;
 }
 
 const INTERVALS = [
@@ -235,7 +341,7 @@ export type DragState =
       initialShape: RiskRewardShape;
     };
 
-export function InteractiveCandlestickChart({
+export const InteractiveCandlestickChart = forwardRef<ChartTerminalHandle, Props>(function InteractiveCandlestickChart({
   symbol,
   setup,
   height = 450,
@@ -243,7 +349,10 @@ export function InteractiveCandlestickChart({
   showOverlayToggle = true,
   maxLeverage: initialMaxLeverage,
   onIntervalChange,
-}: Props) {
+  terminalMode = false,
+  onTerminalStatusChange,
+  isActivePane = true,
+}, ref) {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candlestickSeriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -357,6 +466,13 @@ export function InteractiveCandlestickChart({
   const [activeTool, setActiveTool] = useState<DrawingTool>("select");
   const [drawingColor, setDrawingColor] = useState<string>("#8b5cf6");
   const [drawings, setDrawings] = useState<ChartDrawing[]>([]);
+  const [drawingsLocked, setDrawingsLocked] = useState(false);
+  const [drawingsHidden, setDrawingsHidden] = useState(false);
+  const [magnetActive, setMagnetActive] = useState(false);
+  const historyRef = useRef<{ past: ChartDrawing[][]; future: ChartDrawing[][] }>({ past: [], future: [] });
+  const drawingsRef = useRef<ChartDrawing[]>([]);
+  drawingsRef.current = drawings;
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // Drafting start points
@@ -364,7 +480,9 @@ export function InteractiveCandlestickChart({
   const [trendlineStart, setTrendlineStart] = useState<{ time: number; price: number } | null>(null);
   const [fibStart, setFibStart] = useState<{ time: number; price: number } | null>(null);
   const [pathPoints, setPathPoints] = useState<Array<{ time: number; price: number }>>([]);
+  const [brushDrawing, setBrushDrawing] = useState(false);
   const [mousePos, setMousePos] = useState<{ time: number; price: number } | null>(null);
+  const [textDraft, setTextDraft] = useState("Note");
   const [, setRenderTick] = useState<number>(0);
 
   const [dragState, setDragState] = useState<DragState | null>(null);
@@ -379,11 +497,29 @@ export function InteractiveCandlestickChart({
   const [isScriptModalOpen, setIsScriptModalOpen] = useState<boolean>(false);
   const [customScript, setCustomScript] = useState<string>("");
   const [customPlots, setCustomPlots] = useState<ScriptPlot[]>([]);
+  const [activeIndicatorIds, setActiveIndicatorIds] = useState<string[]>([]);
+  const [indicatorsLoaded, setIndicatorsLoaded] = useState(false);
+  const [indicatorPlots, setIndicatorPlots] = useState<ScriptPlot[]>([]);
   const customSeriesRefs = useRef<Array<ISeriesApi<"Line">>>([]);
   const scriptStorageKey = `mochex_custom_script_${cleanSym}`;
+  const indicatorStorageKey = chartIndicatorStorageKey(cleanSym);
+
+  useEffect(() => {
+    try { setActiveIndicatorIds(parseActiveIndicatorIds(localStorage.getItem(indicatorStorageKey))); }
+    catch { setActiveIndicatorIds([]); }
+    setIndicatorsLoaded(true);
+  }, [indicatorStorageKey]);
+
+  useEffect(() => {
+    if (!indicatorsLoaded) return;
+    try { localStorage.setItem(indicatorStorageKey, JSON.stringify(activeIndicatorIds)); }
+    catch { /* Optional browser preference. */ }
+  }, [indicatorStorageKey, activeIndicatorIds, indicatorsLoaded]);
 
   // Load saved drawings from LocalStorage
   useEffect(() => {
+    historyRef.current = { past: [], future: [] };
+    setHistoryVersion((value) => value + 1);
     try {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
@@ -421,7 +557,14 @@ export function InteractiveCandlestickChart({
   // Save drawings to LocalStorage
   const saveDrawings = useCallback(
     (newDrawings: ChartDrawing[]) => {
+      if (JSON.stringify(drawingsRef.current) !== JSON.stringify(newDrawings)) {
+        historyRef.current.past.push(drawingsRef.current);
+        if (historyRef.current.past.length > 50) historyRef.current.past.shift();
+        historyRef.current.future = [];
+        setHistoryVersion((value) => value + 1);
+      }
       setDrawings(newDrawings);
+      drawingsRef.current = newDrawings;
       try {
         localStorage.setItem(storageKey, JSON.stringify(newDrawings));
       } catch (err) {
@@ -430,6 +573,26 @@ export function InteractiveCandlestickChart({
     },
     [storageKey]
   );
+
+  const undoDrawing = useCallback(() => {
+    const previous = historyRef.current.past.pop();
+    if (!previous) return;
+    historyRef.current.future.push(drawingsRef.current);
+    drawingsRef.current = previous;
+    setDrawings(previous);
+    setHistoryVersion((value) => value + 1);
+    try { localStorage.setItem(storageKey, JSON.stringify(previous)); } catch {}
+  }, [storageKey]);
+
+  const redoDrawing = useCallback(() => {
+    const next = historyRef.current.future.pop();
+    if (!next) return;
+    historyRef.current.past.push(drawingsRef.current);
+    drawingsRef.current = next;
+    setDrawings(next);
+    setHistoryVersion((value) => value + 1);
+    try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch {}
+  }, [storageKey]);
 
   const clearAllDrawings = () => {
     saveDrawings([]);
@@ -644,6 +807,78 @@ export function InteractiveCandlestickChart({
     setLastCandle(candles.at(-1) ?? null);
   }, []);
 
+  useImperativeHandle(ref, () => ({
+    selectTool(tool) {
+      setActiveTool(tool);
+      setRectStart(null);
+      setTrendlineStart(null);
+      setFibStart(null);
+      setPathPoints([]);
+    },
+    toggleEma(period) {
+      const key = `ema${period}` as keyof typeof activeEmas;
+      setActiveEmas((current) => ({ ...current, [key]: !current[key] }));
+    },
+    openScript() { setIsScriptModalOpen(true); },
+    startReplay() {
+      if (candlesRef.current.length > 1) {
+        setReplayIndex(Math.max(0, Math.floor(candlesRef.current.length * 0.6) - 1));
+      }
+    },
+    stepReplay(delta) {
+      setReplayIndex((index) => index === null ? null : Math.max(0, Math.min(candlesRef.current.length - 1, index + delta)));
+    },
+    toggleReplay() { setReplayPlaying((playing) => !playing); },
+    seekReplay(index) {
+      setReplayIndex(Math.max(0, Math.min(candlesRef.current.length - 1, index)));
+    },
+    exitReplay,
+    selectDrawing(id) { setSelectedId(id); setActiveTool("select"); },
+    clearDrawings() { if (drawingsLocked) return; saveDrawings([]); setSelectedId(null); },
+    undoDrawing,
+    redoDrawing,
+    toggleDrawingLock() { setDrawingsLocked((value) => !value); setActiveTool("select"); setSelectedId(null); setDragState(null); },
+    toggleDrawingVisibility() { setDrawingsHidden((value) => !value); setActiveTool("select"); setSelectedId(null); },
+    toggleMagnet() { setMagnetActive((value) => !value); },
+    setTextDraft(value) { setTextDraft(value.slice(0, 120)); },
+    toggleIndicator(id) {
+      if (!CHART_INDICATORS.some((indicator) => indicator.id === id)) return;
+      setActiveIndicatorIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+    },
+  }));
+
+  useEffect(() => {
+    onTerminalStatusChange?.({
+      activeTool,
+      emas: activeEmas,
+      replayIndex,
+      replayCount: candlesRef.current.length,
+      replayPlaying,
+      drawings: drawings.map(({ id, type }) => ({ id, type })),
+      price: lastCandle?.close ?? null,
+      loading,
+      drawingsLocked,
+      drawingsHidden,
+      textDraft,
+      canUndo: historyRef.current.past.length > 0,
+      canRedo: historyRef.current.future.length > 0,
+      magnetActive,
+      activeIndicatorIds,
+    });
+  }, [activeTool, activeEmas, replayIndex, replayPlaying, drawings, lastCandle, loading, activeIndicatorIds, drawingsLocked, drawingsHidden, magnetActive, textDraft, historyVersion, onTerminalStatusChange]);
+
+  useEffect(() => {
+    const bars = replayIndex === null ? candlesRef.current : candlesRef.current.slice(0, replayIndex + 1);
+    const plots: ScriptPlot[] = [];
+    for (const id of activeIndicatorIds) {
+      const indicator = CHART_INDICATORS.find((item) => item.id === id);
+      if (!indicator || bars.length === 0) continue;
+      const result = executeChartScript(indicator.code, bars);
+      if (result.success) plots.push(...result.plots.map((plot) => ({ ...plot, id: `${id}:${plot.id}` })));
+    }
+    setIndicatorPlots(plots);
+  }, [activeIndicatorIds, lastCandle, replayIndex]);
+
   // Initialize TradingView chart instance once on mount
   useEffect(() => {
     if (!chartContainerRef.current) return;
@@ -653,7 +888,7 @@ export function InteractiveCandlestickChart({
     const chart = createChart(chartContainerRef.current, {
       height,
       layout: {
-        background: { type: ColorType.Solid, color: "#0c0a17" },
+        background: { type: ColorType.Solid, color: terminalMode ? "#0b111a" : "#0c0a17" },
         textColor: "#94a3b8",
         fontSize: 12,
         fontFamily: "Inter, Roboto, sans-serif",
@@ -824,9 +1059,10 @@ export function InteractiveCandlestickChart({
         if (isDisposedRef.current || !chartRef.current) return;
         if (!entries || entries.length === 0) return;
         const width = Math.floor(entries[0].contentRect.width);
+        const observedHeight = Math.floor(entries[0].contentRect.height);
         if (width > 0 && chartRef.current && !isDisposedRef.current) {
           try {
-            chartRef.current.applyOptions({ width });
+            chartRef.current.applyOptions({ width, ...(terminalMode && observedHeight > 0 ? { height: observedHeight } : {}) });
             setRenderTick((t) => t + 1);
           } catch {
             // Chart or canvas might be disposed
@@ -842,6 +1078,7 @@ export function InteractiveCandlestickChart({
       try {
         chartRef.current.applyOptions({
           width: chartContainerRef.current.clientWidth,
+          ...(terminalMode && chartContainerRef.current.clientHeight > 0 ? { height: chartContainerRef.current.clientHeight } : {}),
         });
         setRenderTick((t) => t + 1);
       } catch {
@@ -875,7 +1112,7 @@ export function InteractiveCandlestickChart({
         }
       }
     };
-  }, []);
+  }, [terminalMode]);
 
   // Synchronize dynamic custom formula/indicator script series with chart
   useEffect(() => {
@@ -894,17 +1131,20 @@ export function InteractiveCandlestickChart({
     customSeriesRefs.current = [];
 
     // Add new series for each custom plot
-    if (customPlots && customPlots.length > 0 && !isDisposedRef.current && chartRef.current) {
-      customPlots.forEach((plot) => {
+    if (!isDisposedRef.current && chartRef.current) {
+      const oscillatorPanes = new Map<string, number>();
+      [...customPlots, ...indicatorPlots].forEach((plot) => {
         try {
           if (isDisposedRef.current || !chartRef.current) return;
+          const group = plot.id.split(":")[0];
+          if (plot.pane === "oscillator" && !oscillatorPanes.has(group)) oscillatorPanes.set(group, oscillatorPanes.size + 1);
           const series = chartRef.current.addSeries(LineSeries, {
             color: plot.color,
             lineWidth: (plot.lineWidth || 2) as 1 | 2 | 3 | 4,
             title: plot.title,
             priceLineVisible: false,
             crosshairMarkerVisible: true,
-          });
+          }, plot.pane === "oscillator" ? oscillatorPanes.get(group) : 0);
           series.setData(plot.data);
           customSeriesRefs.current.push(series);
         } catch (e) {
@@ -912,7 +1152,7 @@ export function InteractiveCandlestickChart({
         }
       });
     }
-  }, [customPlots]);
+  }, [customPlots, indicatorPlots]);
 
   // Dynamically apply height changes without disposing/recreating the chart
   useEffect(() => {
@@ -1123,12 +1363,23 @@ export function InteractiveCandlestickChart({
         }
 
         if (time == null || price == null) return null;
+        if (magnetActive && candlesRef.current.length > 0) {
+          const nearest = candlesRef.current.reduce((best, candle) =>
+            Math.abs(Number(candle.time) - time!) < Math.abs(Number(best.time) - time!) ? candle : best
+          );
+          const candidates = [nearest.open, nearest.high, nearest.low, nearest.close];
+          const snapped = candidates.map((value) => ({
+            value,
+            distance: Math.abs(Number(candlestickSeriesRef.current!.priceToCoordinate(value)) - y),
+          })).sort((left, right) => left.distance - right.distance)[0];
+          if (snapped?.distance <= 12) { time = Number(nearest.time); price = snapped.value; }
+        }
         return { time, price, x, y };
       } catch {
         return null;
       }
     },
-    [klineInterval]
+    [klineInterval, magnetActive]
   );
 
   // Convert chart point (time, price) -> screen pixel (x, y) with boundary extrapolation
@@ -1205,6 +1456,14 @@ export function InteractiveCandlestickChart({
           if (currentDrag.mode === "move_shape") {
             const dTime = pt.time - currentDrag.startPoint.time;
             const dPrice = pt.price - currentDrag.startPoint.price;
+            const original = currentDrag.initialShape;
+            if (shape.type === "horizontal_line" && original.type === "horizontal_line") return { ...shape, price: original.price + dPrice };
+            if (shape.type === "vertical_line" && original.type === "vertical_line") return { ...shape, time: original.time + dTime };
+            if (shape.type === "text" && original.type === "text") return { ...shape, time: original.time + dTime, price: original.price + dPrice };
+            if ((shape.type === "ellipse" || shape.type === "date_range" || shape.type === "fixed_range_volume_profile") &&
+              (original.type === "ellipse" || original.type === "date_range" || original.type === "fixed_range_volume_profile")) {
+              return { ...shape, time1: original.time1 + dTime, time2: original.time2 + dTime, price1: original.price1 + dPrice, price2: original.price2 + dPrice };
+            }
             if (shape.type === "rectangle" && currentDrag.initialShape.type === "rectangle") {
               return {
                 ...shape,
@@ -1241,6 +1500,7 @@ export function InteractiveCandlestickChart({
                 price1: currentDrag.initialShape.price1 + dPrice,
                 time2: currentDrag.initialShape.time2 + dTime,
                 price2: currentDrag.initialShape.price2 + dPrice,
+                ...(currentDrag.initialShape.extensionAnchor ? { extensionAnchor: { time: currentDrag.initialShape.extensionAnchor.time + dTime, price: currentDrag.initialShape.extensionAnchor.price + dPrice } } : {}),
               };
             } else if (shape.type === "risk_reward" && currentDrag.initialShape.type === "risk_reward") {
               return {
@@ -1315,6 +1575,16 @@ export function InteractiveCandlestickChart({
     };
 
     const handlePointerUp = () => {
+      const finishedDrag = dragStateRef.current;
+      if (finishedDrag) {
+        const before = drawingsRef.current.map((shape) => shape.id === finishedDrag.shapeId ? finishedDrag.initialShape : shape);
+        if (JSON.stringify(before) !== JSON.stringify(drawingsRef.current)) {
+          historyRef.current.past.push(before);
+          if (historyRef.current.past.length > 50) historyRef.current.past.shift();
+          historyRef.current.future = [];
+          setHistoryVersion((value) => value + 1);
+        }
+      }
       setDragState(null);
       // Persist latest drawings to localStorage
       setDrawings((latest) => {
@@ -1337,13 +1607,24 @@ export function InteractiveCandlestickChart({
   // Keyboard shortcuts: Delete/Backspace to delete selected shape, Escape to deselect
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!selectedId) return;
+      if (!isActivePane || drawingsLocked) return;
       if (
         document.activeElement?.tagName === "INPUT" ||
         document.activeElement?.tagName === "TEXTAREA"
       ) {
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) redoDrawing(); else undoDrawing();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        redoDrawing();
+        return;
+      }
+      if (!selectedId || drawingsLocked) return;
 
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
@@ -1356,24 +1637,24 @@ export function InteractiveCandlestickChart({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedId, drawings, saveDrawings]);
+  }, [selectedId, drawings, saveDrawings, drawingsLocked, undoDrawing, redoDrawing, isActivePane]);
 
   // Quick actions for selected drawing
   const deleteSelectedDrawing = () => {
-    if (!selectedId) return;
+    if (!selectedId || drawingsLocked) return;
     saveDrawings(drawings.filter((d) => d.id !== selectedId));
     setSelectedId(null);
   };
 
   const updateSelectedColor = (newColor: string) => {
-    if (!selectedId) return;
+    if (!selectedId || drawingsLocked) return;
     saveDrawings(
       drawings.map((d) => (d.id === selectedId ? { ...d, color: newColor } : d))
     );
   };
 
   const duplicateSelectedDrawing = () => {
-    if (!selectedId) return;
+    if (!selectedId || drawingsLocked) return;
     const item = drawings.find((d) => d.id === selectedId);
     if (!item) return;
 
@@ -1384,7 +1665,15 @@ export function InteractiveCandlestickChart({
         : 0;
 
     let duplicate: ChartDrawing;
-    if (item.type === "rectangle") {
+    if (item.type === "horizontal_line") {
+      duplicate = { ...item, id: `hline_${Date.now()}`, price: item.price * 1.01 };
+    } else if (item.type === "vertical_line") {
+      duplicate = { ...item, id: `vline_${Date.now()}`, time: item.time + step * 2 };
+    } else if (item.type === "text") {
+      duplicate = { ...item, id: `text_${Date.now()}`, time: item.time + step * 2, price: item.price * 1.01 };
+    } else if (item.type === "ellipse" || item.type === "date_range" || item.type === "fixed_range_volume_profile") {
+      duplicate = { ...item, id: `${item.type}_${Date.now()}`, time1: item.time1 + step * 2, time2: item.time2 + step * 2 };
+    } else if (item.type === "rectangle") {
       duplicate = {
         ...item,
         id: `rect_${Date.now()}`,
@@ -1425,6 +1714,7 @@ export function InteractiveCandlestickChart({
         time2: item.time2 + step * 2,
         price1: item.price1 + priceOffset,
         price2: item.price2 + priceOffset,
+        ...(item.extensionAnchor ? { extensionAnchor: { time: item.extensionAnchor.time + step * 2, price: item.extensionAnchor.price + priceOffset } } : {}),
       };
     } else if (item.type === "risk_reward") {
       duplicate = {
@@ -1446,10 +1736,26 @@ export function InteractiveCandlestickChart({
 
   // Mouse interaction handlers for drawing tool SVG canvas
   const handleSVGClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (drawingsLocked || drawingsHidden) return;
     const pt = getChartPoint(e);
     if (!pt) return;
 
-    if (activeTool === "rectangle") {
+    if (activeTool === "horizontal_line") {
+      const shape = createAnchorDrawing(activeTool, pt, drawingColor, `hline_${Date.now()}`);
+      saveDrawings([...drawings, shape]); setActiveTool("select"); setSelectedId(shape.id);
+    } else if (activeTool === "vertical_line") {
+      const shape = createAnchorDrawing(activeTool, pt, drawingColor, `vline_${Date.now()}`);
+      saveDrawings([...drawings, shape]); setActiveTool("select"); setSelectedId(shape.id);
+    } else if (activeTool === "text") {
+      const shape = createAnchorDrawing(activeTool, pt, drawingColor, `text_${Date.now()}`, textDraft);
+      saveDrawings([...drawings, shape]); setActiveTool("select"); setSelectedId(shape.id);
+    } else if (activeTool === "ellipse" || activeTool === "date_range" || activeTool === "fixed_range_volume_profile") {
+      if (!rectStart) setRectStart({ time: pt.time, price: pt.price });
+      else {
+        const shape = createRangeDrawing(activeTool, rectStart, pt, drawingColor, `${activeTool}_${Date.now()}`);
+        saveDrawings([...drawings, shape]); setRectStart(null); setActiveTool("select"); setSelectedId(shape.id);
+      }
+    } else if (activeTool === "rectangle" || activeTool === "gann_box") {
       if (!rectStart) {
         setRectStart({ time: pt.time, price: pt.price });
       } else {
@@ -1461,6 +1767,7 @@ export function InteractiveCandlestickChart({
           time2: pt.time,
           price2: pt.price,
           color: drawingColor,
+          ...(activeTool === "gann_box" ? { variant: "gann_box" as const } : {}),
         };
         saveDrawings([...drawings, newRect]);
         setRectStart(null);
@@ -1497,6 +1804,13 @@ export function InteractiveCandlestickChart({
       saveDrawings([...drawings, newRay]);
       setActiveTool("select");
       setSelectedId(newRay.id);
+    } else if (activeTool === "trend_fib") {
+      const points = [...pathPoints, { time: pt.time, price: pt.price }];
+      if (points.length < 3) setPathPoints(points);
+      else {
+        const shape: FibShape = { id: `fibext_${Date.now()}`, type: "fibonacci", time1: points[0].time, price1: points[0].price, time2: points[1].time, price2: points[1].price, extensionAnchor: points[2], color: drawingColor };
+        saveDrawings([...drawings, shape]); setPathPoints([]); setActiveTool("select"); setSelectedId(shape.id);
+      }
     } else if (activeTool === "fibonacci") {
       if (!fibStart) {
         setFibStart({ time: pt.time, price: pt.price });
@@ -1515,9 +1829,9 @@ export function InteractiveCandlestickChart({
         setActiveTool("select");
         setSelectedId(newFib.id);
       }
-    } else if (activeTool === "risk_reward") {
+    } else if (activeTool === "risk_reward" || activeTool === "long_position" || activeTool === "short_position") {
       const step = getIntervalSeconds(klineInterval, candlesRef.current);
-      const isShort = setup?.side === "SHORT";
+      const isShort = activeTool === "short_position" || (activeTool === "risk_reward" && setup?.side === "SHORT");
       const targetPct = 0.05;
       const stopPct = 0.025;
 
@@ -1542,6 +1856,13 @@ export function InteractiveCandlestickChart({
     const pt = getChartPoint(e);
     if (pt) {
       setMousePos({ time: pt.time, price: pt.price });
+      if (activeTool === "brush" && brushDrawing) {
+        setPathPoints((previous) => {
+          const last = previous.at(-1);
+          if (last && Math.abs(last.time - pt.time) < 1 && Math.abs(last.price - pt.price) < pt.price * 0.0001) return previous;
+          return [...previous, { time: pt.time, price: pt.price }];
+        });
+      }
     }
   };
 
@@ -1552,29 +1873,51 @@ export function InteractiveCandlestickChart({
         type: "path",
         points: pathPoints,
         color: drawingColor,
+        ...(activeTool === "brush" ? { sourceTool: "brush" as const } : {}),
       };
       saveDrawings([...drawings, newPath]);
       setActiveTool("select");
       setSelectedId(newPath.id);
     }
     setPathPoints([]);
+    setBrushDrawing(false);
   };
 
   const selectedDrawing = drawings.find((d) => d.id === selectedId) || null;
+  const startDrawingMove = (event: React.MouseEvent<SVGElement>, shape: ChartDrawing) => {
+    if (activeTool !== "select" || drawingsLocked) return;
+    event.stopPropagation();
+    const point = getChartPoint(event);
+    if (!point) return;
+    setSelectedId(shape.id);
+    setDragState({ mode: "move_shape", shapeId: shape.id, startPoint: point, initialShape: shape });
+  };
   const activeCandle = hoverData || lastCandle;
 
   const getShapeLabel = (shape: ChartDrawing) => {
     switch (shape.type) {
       case "rectangle":
-        return "⬛ Rectangle";
+        return shape.variant === "gann_box" ? "Gann box" : "⬛ Rectangle";
       case "path":
-        return `✏️ Path (${shape.points.length} pts)`;
+        return `${shape.sourceTool === "brush" ? "Brush" : "Path"} (${shape.points.length} pts)`;
       case "trendline":
         return "📏 Trendline";
       case "ray":
         return `⚡ Ray (${fmtPx(shape.price)})`;
+      case "horizontal_line":
+        return `Horizontal line (${fmtPx(shape.price)})`;
+      case "vertical_line":
+        return "Vertical line";
+      case "ellipse":
+        return "Ellipse";
+      case "text":
+        return `Text: ${shape.text}`;
+      case "date_range":
+        return "Date range";
+      case "fixed_range_volume_profile":
+        return "Fixed range volume profile";
       case "fibonacci":
-        return "🌀 Fibonacci";
+        return shape.extensionAnchor ? "Fibonacci extension" : "🌀 Fibonacci";
       case "risk_reward": {
         const risk = Math.abs(shape.entryPrice - shape.stopLoss);
         const reward = Math.abs(shape.takeProfit - shape.entryPrice);
@@ -1606,8 +1949,11 @@ export function InteractiveCandlestickChart({
   }, [showPriceLadder, activeCandle, computedDecimals]);
 
   return (
-    <div className="w-full bg-panel border border-line rounded-2xl overflow-hidden shadow-2xl flex flex-col">
+    <div className={terminalMode
+      ? "h-full min-h-0 w-full overflow-hidden bg-[#0b111a] flex flex-col"
+      : "w-full bg-panel border border-line rounded-2xl overflow-hidden shadow-2xl flex flex-col"}>
       {/* Header Controls Bar */}
+      {!terminalMode && (
       <div className="px-4 py-2.5 bg-panel-soft/80 border-b border-line flex flex-wrap items-center justify-between gap-3">
         {/* Symbol, Price, & Countdown Timer Display */}
         <div className="flex flex-wrap items-center gap-3">
@@ -2082,9 +2428,10 @@ export function InteractiveCandlestickChart({
           </button>
         </div>
       </div>
+      )}
 
       {/* Chart Canvas & Price Ladder Flex Container */}
-      <div className="relative w-full flex-1 min-h-[300px] flex">
+      <div className={`relative w-full flex-1 flex ${terminalMode ? "min-h-0" : "min-h-[300px]"}`}>
         <div className="relative flex-1 h-full min-w-0">
         {loading && (
           <div className="absolute inset-0 bg-paper/60 backdrop-blur-xs z-10 flex items-center justify-center">
@@ -2209,13 +2556,79 @@ export function InteractiveCandlestickChart({
         <div
           onClick={handleSVGClick}
           onMouseMove={handleSVGMouseMove}
-          onDoubleClick={finishPath}
+          onMouseDown={(event) => {
+            if (activeTool !== "brush" || drawingsLocked || drawingsHidden) return;
+            const point = getChartPoint(event);
+            if (point) { setPathPoints([{ time: point.time, price: point.price }]); setBrushDrawing(true); }
+          }}
+          onMouseUp={() => { if (activeTool === "brush" && brushDrawing) finishPath(); }}
+          onMouseLeave={() => { if (activeTool === "brush" && brushDrawing) finishPath(); }}
+          onDoubleClick={() => { if (activeTool === "path") finishPath(); }}
           className={`absolute inset-0 z-10 overflow-hidden ${
             activeTool !== "select" ? "cursor-crosshair pointer-events-auto" : "pointer-events-none"
           }`}
         >
           <svg className="w-full h-full pointer-events-none">
-            {drawings.map((shape) => {
+            {!drawingsHidden && drawings.map((shape) => {
+              if (shape.type === "horizontal_line") {
+                const point = toPixelCoords(candlesRef.current.at(-1)?.time ?? 0, shape.price);
+                if (!point) return null;
+                return <line key={shape.id} x1={0} x2={chartContainerRef.current?.clientWidth ?? 0} y1={point.y} y2={point.y}
+                  stroke={shape.color} strokeWidth={shape.id === selectedId ? 3 : 2} strokeDasharray="6 3"
+                  pointerEvents={activeTool === "select" && !drawingsLocked ? "stroke" : "none"} className="cursor-pointer"
+                  onMouseDown={(event) => startDrawingMove(event, shape)} />;
+              }
+              if (shape.type === "vertical_line") {
+                const point = toPixelCoords(shape.time, lastCandle?.close ?? 0);
+                if (!point) return null;
+                return <line key={shape.id} x1={point.x} x2={point.x} y1={0} y2={chartContainerRef.current?.clientHeight ?? 0}
+                  stroke={shape.color} strokeWidth={shape.id === selectedId ? 3 : 2} strokeDasharray="6 3"
+                  pointerEvents={activeTool === "select" && !drawingsLocked ? "stroke" : "none"} className="cursor-pointer"
+                  onMouseDown={(event) => startDrawingMove(event, shape)} />;
+              }
+              if (shape.type === "text") {
+                const point = toPixelCoords(shape.time, shape.price);
+                if (!point) return null;
+                return <text key={shape.id} x={point.x} y={point.y} fill={shape.color} fontSize={14} fontWeight={600}
+                  stroke="#0b111a" strokeWidth={3} paintOrder="stroke" pointerEvents={activeTool === "select" && !drawingsLocked ? "all" : "none"}
+                  className="cursor-pointer" onMouseDown={(event) => startDrawingMove(event, shape)}>{shape.text}</text>;
+              }
+              if (shape.type === "fixed_range_volume_profile") {
+                const bars = replayIndex === null ? candlesRef.current : candlesRef.current.slice(0, replayIndex + 1);
+                const profile = calculateFixedRangeVolumeProfile(bars, shape.time1, shape.time2);
+                const first = toPixelCoords(shape.time1, shape.price1);
+                const second = toPixelCoords(shape.time2, shape.price2);
+                if (!profile || !first || !second) return null;
+                const left = Math.min(first.x, second.x);
+                const width = Math.max(20, Math.abs(first.x - second.x));
+                return <g key={shape.id} pointerEvents={activeTool === "select" && !drawingsLocked ? "all" : "none"} onMouseDown={(event) => startDrawingMove(event, shape)}>
+                  {profile.buckets.map((bucket) => {
+                    const top = toPixelCoords(shape.time1, bucket.priceHigh);
+                    const bottom = toPixelCoords(shape.time1, bucket.priceLow);
+                    if (!top || !bottom) return null;
+                    return <rect key={bucket.index} x={left} y={Math.min(top.y, bottom.y)} width={width * bucket.totalVolume / profile.maxBucketVolume} height={Math.max(1, Math.abs(top.y - bottom.y))} fill={bucket.isPoc ? "#fbbf24" : shape.color} fillOpacity={bucket.isValueArea ? 0.65 : 0.25} />;
+                  })}
+                  {[["POC", profile.pocPrice], ["VAH", profile.vahPrice], ["VAL", profile.valPrice]].map(([label, price]) => {
+                    const point = toPixelCoords(shape.time1, Number(price));
+                    return point ? <g key={label}><line x1={left} x2={left + width} y1={point.y} y2={point.y} stroke={label === "POC" ? "#fbbf24" : shape.color} strokeDasharray="4 3" /><text x={left + width + 4} y={point.y} fill={shape.color} fontSize={10}>{label}</text></g> : null;
+                  })}
+                </g>;
+              }
+              if (shape.type === "ellipse" || shape.type === "date_range") {
+                const first = toPixelCoords(shape.time1, shape.price1);
+                const second = toPixelCoords(shape.time2, shape.price2);
+                if (!first || !second) return null;
+                const x = Math.min(first.x, second.x);
+                const y = Math.min(first.y, second.y);
+                const width = Math.max(Math.abs(first.x - second.x), 5);
+                const height = Math.max(Math.abs(first.y - second.y), 5);
+                return <g key={shape.id} pointerEvents={activeTool === "select" && !drawingsLocked ? "all" : "none"} className="cursor-pointer"
+                  onMouseDown={(event) => startDrawingMove(event, shape)}>
+                  {shape.type === "ellipse"
+                    ? <ellipse cx={x + width / 2} cy={y + height / 2} rx={width / 2} ry={height / 2} fill={shape.color} fillOpacity={0.12} stroke={shape.color} strokeWidth={shape.id === selectedId ? 3 : 2} />
+                    : <><rect x={x} y={y} width={width} height={height} fill={shape.color} fillOpacity={0.08} stroke={shape.color} strokeDasharray="5 3" /><text x={x + 6} y={y + 16} fill={shape.color} fontSize={11} fontWeight={600}>{Math.abs(shape.time2 - shape.time1) / 3600 < 24 ? `${(Math.abs(shape.time2 - shape.time1) / 3600).toFixed(1)}h` : `${(Math.abs(shape.time2 - shape.time1) / 86400).toFixed(1)}d`}</text></>}
+                </g>;
+              }
               // 1. Rectangle
               if (shape.type === "rectangle") {
                 const c1 = toPixelCoords(shape.time1, shape.price1);
@@ -2259,7 +2672,7 @@ export function InteractiveCandlestickChart({
                           : "pointer-events-none"
                       }
                       onMouseDown={(e) => {
-                        if (activeTool !== "select") return;
+                        if (activeTool !== "select" || drawingsLocked) return;
                         e.stopPropagation();
                         setSelectedId(shape.id);
                         const pt = getChartPoint(e);
@@ -2273,6 +2686,12 @@ export function InteractiveCandlestickChart({
                         }
                       }}
                     />
+                    {shape.variant === "gann_box" && <g stroke={shape.color} strokeWidth={1} strokeDasharray="3 3" opacity={0.75} className="pointer-events-none">
+                      <line x1={minX} y1={minY} x2={maxX} y2={maxY} />
+                      <line x1={minX} y1={maxY} x2={maxX} y2={minY} />
+                      <line x1={minX + width / 2} y1={minY} x2={minX + width / 2} y2={maxY} />
+                      <line x1={minX} y1={minY + height / 2} x2={maxX} y2={minY + height / 2} />
+                    </g>}
 
                     {/* 4 Corner Resize Handles when Selected */}
                     {isSelected && activeTool === "select" && (
@@ -2474,7 +2893,7 @@ export function InteractiveCandlestickChart({
                           : "pointer-events-none"
                       }
                       onMouseDown={(e) => {
-                        if (activeTool !== "select") return;
+                        if (activeTool !== "select" || drawingsLocked) return;
                         e.stopPropagation();
                         setSelectedId(shape.id);
                         const pt = getChartPoint(e);
@@ -2557,7 +2976,7 @@ export function InteractiveCandlestickChart({
                           : "pointer-events-none"
                       }
                       onMouseDown={(e) => {
-                        if (activeTool !== "select") return;
+                        if (activeTool !== "select" || drawingsLocked) return;
                         e.stopPropagation();
                         setSelectedId(shape.id);
                         const pt = getChartPoint(e);
@@ -2654,7 +3073,7 @@ export function InteractiveCandlestickChart({
                           : "pointer-events-none"
                       }
                       onMouseDown={(e) => {
-                        if (activeTool !== "select") return;
+                        if (activeTool !== "select" || drawingsLocked) return;
                         e.stopPropagation();
                         setSelectedId(shape.id);
                         setDragState({
@@ -2713,7 +3132,7 @@ export function InteractiveCandlestickChart({
                 return (
                   <g key={shape.id}>
                     {FIB_LEVELS.map((fib) => {
-                      const levelPrice = shape.price1 + priceRange * fib.level;
+                      const levelPrice = (shape.extensionAnchor?.price ?? shape.price1) + priceRange * fib.level;
                       const y = safePriceToCoordinate(levelPrice);
                       if (y === null) return null;
 
@@ -2768,7 +3187,7 @@ export function InteractiveCandlestickChart({
                           : "pointer-events-none"
                       }
                       onMouseDown={(e) => {
-                        if (activeTool !== "select") return;
+                        if (activeTool !== "select" || drawingsLocked) return;
                         e.stopPropagation();
                         setSelectedId(shape.id);
                         const pt = getChartPoint(e);
@@ -2867,7 +3286,7 @@ export function InteractiveCandlestickChart({
                           : "pointer-events-none"
                       }
                       onMouseDown={(e) => {
-                        if (activeTool !== "select") return;
+                        if (activeTool !== "select" || drawingsLocked) return;
                         e.stopPropagation();
                         setSelectedId(shape.id);
                         const pt = getChartPoint(e);
@@ -2897,7 +3316,7 @@ export function InteractiveCandlestickChart({
                           : "pointer-events-none"
                       }
                       onMouseDown={(e) => {
-                        if (activeTool !== "select") return;
+                        if (activeTool !== "select" || drawingsLocked) return;
                         e.stopPropagation();
                         setSelectedId(shape.id);
                         const pt = getChartPoint(e);
@@ -3016,7 +3435,7 @@ export function InteractiveCandlestickChart({
             })}
 
             {/* Render Drafting Rectangle Preview */}
-            {activeTool === "rectangle" && rectStart && mousePos && (
+            {(activeTool === "rectangle" || activeTool === "gann_box" || activeTool === "ellipse" || activeTool === "date_range" || activeTool === "fixed_range_volume_profile") && rectStart && mousePos && (
               (() => {
                 const p1 = toPixelCoords(rectStart.time, rectStart.price);
                 const p2 = toPixelCoords(mousePos.time, mousePos.price);
@@ -3044,7 +3463,7 @@ export function InteractiveCandlestickChart({
             )}
 
             {/* Render Drafting Path Preview */}
-            {activeTool === "path" && pathPoints.length > 0 && (
+            {(activeTool === "path" || activeTool === "brush" || activeTool === "trend_fib") && pathPoints.length > 0 && (
               (() => {
                 const rawPx = pathPoints.map((pt) => toPixelCoords(pt.time, pt.price));
                 const pxPoints = rawPx.filter(
@@ -3189,4 +3608,4 @@ export function InteractiveCandlestickChart({
       />
     </div>
   );
-}
+});

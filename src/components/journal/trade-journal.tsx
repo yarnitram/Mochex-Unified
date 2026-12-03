@@ -6,7 +6,8 @@ import { TradeTable } from "./trade-table";
 import { TradeFormModal } from "./trade-form-modal";
 import { TradeDetailModal } from "./trade-detail-modal";
 import { ArchivedJournalTab } from "./archived-journal-tab";
-import { ChartModal } from "@/components/charts/chart-modal";
+import { useRouter } from "next/navigation";
+import { buildChartHref } from "@/lib/chart/chart-navigation";
 import { ExportBar } from "./export-bar";
 import { AnalyticsDashboard } from "@/components/analytics/analytics-dashboard";
 import { PnlCalendar } from "@/components/analytics/pnl-calendar";
@@ -38,7 +39,22 @@ export function TradeJournal({
   const [editing, setEditing] = useState<TradeWithExtras | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
-  const [chartTrade, setChartTrade] = useState<TradeWithExtras | null>(null);
+  const router = useRouter();
+  const openWorkspace = (trade: TradeWithExtras) => {
+    const href = buildChartHref(trade.symbol, "journal", trade.id);
+    if (href) router.push(href);
+  };
+  useEffect(() => {
+    const focus = new URLSearchParams(window.location.search).get("focus");
+    if (!focus) return;
+    setActiveTab("active");
+    const frame = requestAnimationFrame(() => {
+      const row = document.getElementById("record-" + focus);
+      row?.scrollIntoView({ block: "center" });
+      row?.classList.add("bg-accent/15", "ring-1", "ring-accent");
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [trades]);
   // Set when a save could not persist leverage (e.g. missing DB column).
   const [leverageWarning, setLeverageWarning] = useState<string | null>(null);
 
@@ -560,7 +576,7 @@ export function TradeJournal({
             onToggleSelect={toggleSelect}
             onToggleAll={toggleAll}
             onRowClick={setSelected}
-            onChart={(trade) => setChartTrade(trade)}
+            onChart={openWorkspace}
             onView={(trade) => setSelected(trade)}
             onEdit={openEdit}
             onDelete={handleSoftDelete}
@@ -592,25 +608,11 @@ export function TradeJournal({
           onClose={() => setSelected(null)}
           onDelete={handleDelete}
           onEdit={openEdit}
-          onChart={(t) => setChartTrade(t)}
+          onChart={openWorkspace}
         />
       )}
 
-      {chartTrade && (
-        <ChartModal
-          isOpen={!!chartTrade}
-          onClose={() => setChartTrade(null)}
-          symbol={chartTrade.symbol}
-          setup={{
-            symbol: chartTrade.symbol,
-            side: chartTrade.direction === "long" ? "LONG" : "SHORT",
-            entry_price: chartTrade.entry_price,
-            stop_loss: chartTrade.stop_price,
-            take_profit: chartTrade.exit_price,
-            order_type: "market",
-          }}
-        />
-      )}
+
     </div>
   );
 }
