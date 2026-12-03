@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { TokenWatchlist } from "./token-watchlist";
 import { useUnifiedWorkflow } from "./unified-workflow-context";
 import { buildChartHref } from "@/lib/chart/chart-navigation";
 import { normalizeFuturesSymbol } from "@/lib/chart/futures-klines";
@@ -10,7 +11,7 @@ export function UnifiedTradingPanel({ mode, symbol, price = 0, onSelectSymbol, o
   mode: "list" | "trade"; symbol: string; price?: number; onSelectSymbol: (symbol: string) => void; onReview: () => void;
 }) {
   const workflow = useUnifiedWorkflow()!;
-  const [tab, setTab] = useState<"watchlist" | "triggered" | "trades" | "journal">("watchlist");
+  const [tab, setTab] = useState<"tokens" | "watchlist" | "triggered" | "trades" | "journal">("tokens");
   const [form, setForm] = useState({ side: "long", entry: "", stop: "", target: "", margin: "10", leverage: "1", notes: "" });
   const [exit, setExit] = useState("");
   const [message, setMessage] = useState("");
@@ -57,7 +58,7 @@ export function UnifiedTradingPanel({ mode, symbol, price = 0, onSelectSymbol, o
           if (trade) workflow.select(trade);
         }
         requestId.current = null;
-        setMessage(setup ? "Setup saved to your Watchlist." : "Trade recorded on the Trades page.");
+        setMessage(setup ? "Setup saved to your trading Watchlist." : "Trade recorded on the Trades page.");
       }
     } catch (error) { setMessage((error as Error).message); }
     finally { setBusy(false); }
@@ -65,10 +66,12 @@ export function UnifiedTradingPanel({ mode, symbol, price = 0, onSelectSymbol, o
   return <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#131c27] font-mono text-[#d9e3f3]">
     {workflow.error && <p role="alert" className="m-2 rounded border border-red-500/30 p-2 text-xs text-red-300">{workflow.error}</p>}
     {mode === "list" ? <>
-      <div className="grid grid-cols-2 gap-1 border-b border-[#1f2536] p-2">{(["watchlist", "triggered", "trades", "journal"] as const).map((name) => <button key={name} type="button" onClick={() => setTab(name)} className={`rounded px-2 py-1.5 text-[11px] capitalize ${tab === name ? "bg-[#2962ff] text-white" : "bg-[#17202b] text-[#848e9c]"}`}>{name} ({workflow.data[name].length})</button>)}</div>
+      <div className="grid grid-cols-3 gap-1 border-b border-[#1f2536] p-2">{(["tokens", "watchlist", "triggered", "trades", "journal"] as const).map((name) => <button key={name} type="button" onClick={() => setTab(name)} className={`rounded px-2 py-1.5 text-[11px] capitalize ${tab === name ? "bg-[#2962ff] text-white" : "bg-[#17202b] text-[#848e9c]"}`}>{name === "tokens" ? "Tokens" : `${name === "watchlist" ? "Setups" : name} (${workflow.data[name].length})`}</button>)}</div>
+      {tab === "tokens" ? <TokenWatchlist symbol={symbol} onSelectSymbol={(savedSymbol) => { workflow.clear(); onSelectSymbol(savedSymbol); }} /> : <>
       <div className="flex items-center justify-between border-b border-[#1f2536] p-2 text-xs"><span>Unified trading records</span><button type="button" onClick={() => { workflow.clear(); onReview(); }} className="text-[#b6c4ff]">+ New setup / trade</button></div>
       {workflow.data[tab].length === 0 && <p className="p-3 text-xs text-[#848e9c]">No {tab} records yet.</p>}
       {workflow.data[tab].map((record) => <button key={record.id} type="button" onClick={() => choose(record)} className="border-b border-[#1f2536] px-3 py-2 text-left hover:bg-[#212b36]"><span className="flex justify-between text-xs font-semibold"><span>{record.symbol.replace("_", "/")}</span><span className={record.side === "long" ? "text-[#00c087]" : "text-[#ff3b30]"}>{record.side.toUpperCase()}</span></span><span className="mt-1 block text-[10px] text-[#848e9c]">{record.source} · Entry {record.entry_price ?? "—"}</span></button>)}
+      </> }
     </> : <div className="space-y-3 p-3">
       <div><h3 className="text-xs font-bold uppercase">Trade record · {symbol.replace("_", "")}</h3><p className="mt-1 text-[10px] leading-4 text-[#848e9c]">Record your trade and review it in Journal. No exchange order is placed.</p></div>
       {selected && <p className="rounded border border-[#434656] p-2 text-[10px]">{selected.source} · {selected.id.slice(0, 8)} · {selected.side.toUpperCase()}<br />Entry {selected.entry_price ?? "—"} · Stop {selected.stop_loss ?? "—"} · Target {selected.take_profit ?? "—"}</p>}
@@ -86,7 +89,7 @@ export function UnifiedTradingPanel({ mode, symbol, price = 0, onSelectSymbol, o
         <button type="button" disabled={price <= 0} onClick={() => setForm({ ...form, entry: String(price) })} className="text-[10px] text-[#b6c4ff] disabled:opacity-50">Use current market entry</button>
         {(["entry", "stop", "target", "margin", "leverage"] as const).map((field) => <label key={field} className="block text-[11px] capitalize">{field}{field === "margin" ? " (USDT)" : ""}<input aria-label={`Trade ${field}`} type="number" step="any" className={inputClass} value={form[field]} onChange={(event) => setForm({ ...form, [field]: event.target.value })} /></label>)}
         <label className="block text-[11px]">Setup notes<textarea aria-label="Setup notes" className={inputClass} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></label>
-        <div className="flex gap-2"><button type="button" disabled={busy || !!workflow.error} onClick={() => void perform("save")} className="flex-1 rounded border border-[#434656] p-2 text-xs disabled:opacity-50">Save to Watchlist</button><button type="button" disabled={busy || !!workflow.error} onClick={() => void perform("open")} className="flex-1 rounded bg-[#2962ff] p-2 text-xs text-white disabled:opacity-50">Record trade</button></div>
+        <div className="flex gap-2"><button type="button" disabled={busy || !!workflow.error} onClick={() => void perform("save")} className="flex-1 rounded border border-[#434656] p-2 text-xs disabled:opacity-50">Save setup</button><button type="button" disabled={busy || !!workflow.error} onClick={() => void perform("open")} className="flex-1 rounded bg-[#2962ff] p-2 text-xs text-white disabled:opacity-50">Record trade</button></div>
       </>}
       {message && <p role="status" className="rounded border border-[#434656] p-2 text-xs leading-5">{message}</p>}
     </div>}
