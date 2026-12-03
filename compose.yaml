@@ -1,0 +1,57 @@
+name: mochex-unified
+
+services:
+  web:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Set the public Supabase API URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:?Set the public anon key}
+    image: mochex-unified-web:local
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Set the public Supabase API URL}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:?Set the public anon key}
+      SUPABASE_SERVER_URL: ${SUPABASE_SERVER_URL:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?Set the private service-role key}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+    ports:
+      - "127.0.0.1:3015:3015"
+
+  watcher:
+    profiles: [watcher]
+    image: mochex-unified-web:local
+    restart: unless-stopped
+    healthcheck:
+      disable: true
+    command: ["node", "scripts/alert-watcher.mjs", "--interval", "${POLL_INTERVAL:-2}"]
+    environment:
+      NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Set the public Supabase API URL}
+      SUPABASE_SERVER_URL: ${SUPABASE_SERVER_URL:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?Set the private service-role key}
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    depends_on:
+      web:
+        condition: service_healthy
+
+  proxy:
+    profiles: [proxy]
+    image: caddy:2.10.2
+    restart: unless-stopped
+    network_mode: host # Linux VPS only; reaches loopback-bound app and Supabase gateway
+    environment:
+      MOCHEX_APP_DOMAIN: ${MOCHEX_APP_DOMAIN:?Set the app domain}
+      MOCHEX_API_DOMAIN: ${MOCHEX_API_DOMAIN:?Set the API domain}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+
+volumes:
+  caddy_data:
+  caddy_config:

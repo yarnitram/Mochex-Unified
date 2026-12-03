@@ -4,7 +4,6 @@ import { createClient } from "@/lib/supabase/server";
 import { ChartWorkspaceClient } from "@/components/charts/chart-workspace-client";
 import { cleanSymbol } from "@/lib/format";
 import { parseChartContext } from "@/lib/chart/chart-navigation";
-import Link from "next/link";
 
 interface Props {
   searchParams: Promise<{ symbol?: string; interval?: string; source?: string; record?: string }>;
@@ -32,14 +31,8 @@ export default async function ChartIndexPage({ searchParams }: Props) {
   const raw = await searchParams;
   const context = parseChartContext(new URLSearchParams(raw as Record<string, string>));
   return (
-    <div className="space-y-3">
-      {context.returnHref && (
-        <Link href={context.returnHref} className="inline-flex rounded border border-line px-3 py-1.5 text-sm text-accent hover:bg-panel-soft">
-          ← {context.returnLabel}
-        </Link>
-      )}
-      <ChartWorkspaceClient key={`${context.symbol}:${context.interval}:${context.recordId ?? ""}`}
-        symbol={context.symbol} initialInterval={context.interval} preferLinkedMarket={!!context.source} />
-    </div>
+    <ChartWorkspaceClient key={`${context.symbol}:${context.interval}:${context.recordId ?? ""}`}
+      symbol={context.symbol} initialInterval={context.interval} preferLinkedMarket={!!context.source}
+      returnHref={context.returnHref ?? "/watchlist"} returnLabel={context.returnLabel ?? "Watchlist"} />
   );
 }
