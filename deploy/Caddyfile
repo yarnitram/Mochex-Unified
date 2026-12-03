@@ -1,0 +1,14 @@
+{$MOCHEX_APP_DOMAIN} {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:3015
+}
+
+{$MOCHEX_API_DOMAIN} {
+    @supabase_api path /auth/v1/* /rest/v1/* /storage/v1/* /realtime/v1/*
+    handle @supabase_api {
+        reverse_proxy 127.0.0.1:8000
+    }
+    handle {
+        respond "Not found" 404
+    }
+}
