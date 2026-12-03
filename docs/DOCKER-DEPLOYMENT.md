@@ -31,7 +31,7 @@ The upstream `self-hosted/v0.8.6` Compose service is named `api-gw` and publishe
 
 ## Apply the application schema
 
-On a fresh isolated database, apply `supabase/consolidated_schema.sql`, then `supabase/migrations/034_price_alarms.sql`, then the timestamped migrations in order: `20261203154426_unified_chart_workflow.sql` and `20261203164957_token_only_watchlist.sql`. Use `psql -v ON_ERROR_STOP=1 -f <file>` through the stack's private database connection. On an existing database, apply only migrations not yet applied. Apply them before deploying this app version: trade closes rely on the atomic journal trigger, and the saved Tokens list needs its separate owner-scoped table. Verify the isolated workflow and token-watchlist checks before promoting the reviewed migrations to a backed-up production database.
+On a fresh isolated database, apply `supabase/consolidated_schema.sql`, then `supabase/migrations/034_price_alarms.sql`, then the timestamped migrations in order: `20261203154426_unified_chart_workflow.sql`, `20261203164957_token_only_watchlist.sql`, and `20261203180501_chart_watchlist_groups.sql`. Use `psql -v ON_ERROR_STOP=1 -f <file>` through the stack's private database connection. On an existing database, apply only migrations not yet applied. Apply them before deploying this app version: trade closes rely on the atomic journal trigger, and the saved Tokens list needs its separate owner-scoped table. Verify the isolated workflow and token-watchlist checks before promoting the reviewed migrations to a backed-up production database.
 
 ## Configure and start the app
 

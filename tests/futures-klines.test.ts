@@ -17,6 +17,7 @@ describe("MEXC Futures candle boundary", () => {
   it("normalizes only USDT perpetual symbols", () => {
     expect(normalizeFuturesSymbol("btcusdt")).toBe("BTC_USDT");
     expect(normalizeFuturesSymbol("BTC_USDT")).toBe("BTC_USDT");
+    expect(normalizeFuturesSymbol("HUSDT")).toBe("H_USDT");
     expect(normalizeFuturesSymbol("BTCUSD")).toBeNull();
     expect(normalizeFuturesSymbol("BTC/USDT")).toBeNull();
   });

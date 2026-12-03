@@ -20,7 +20,7 @@ export type FuturesInterval = keyof typeof FUTURES_INTERVALS;
 
 export function normalizeFuturesSymbol(raw: string): string | null {
   const symbol = raw.trim().toUpperCase();
-  const match = /^([A-Z0-9]{2,30})(?:_?USDT)$/.exec(symbol);
+  const match = /^([A-Z0-9]{1,30})(?:_?USDT)$/.exec(symbol);
   return match ? `${match[1]}_USDT` : null;
 }
 

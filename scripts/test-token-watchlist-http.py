@@ -46,6 +46,8 @@ try:
     call(endpoint, {"symbol": "BTC"}, expected=401)
     call(endpoint, {"id": str(uuid.uuid4())}, method="DELETE", expected=401)
     assert call(endpoint, headers=a)["tokens"] == []
+    default_group = call(endpoint, headers=a)["groups"][0]
+    other_group = call(endpoint, headers=b)["groups"][0]
     token = call(endpoint, {"symbol": "btc", "user_id": users[1], "entry_price": 100, "stop_loss": 95}, a)["token"]
     assert token["symbol"] == "BTC_USDT"
     for alias in ["BTCUSDT", "BTC_USDT", "btc/usdt"]:
@@ -62,17 +64,50 @@ try:
     assert call(rest + "?id=eq." + token["id"] + "&select=*", headers=direct_b) == []
     assert call(rest + "?id=eq." + token["id"], headers={**direct_b, "Prefer": "return=representation"}, method="DELETE") == []
     assert len(call(endpoint, headers=a)["tokens"]) == 1
-    call(rest, {"user_id": users[0], "symbol": "ETH_USDT"}, direct_b, expected=403)
+    call(rest, {"user_id": users[0], "group_id": default_group["id"], "symbol": "ETH_USDT"}, direct_b, expected=403)
     call(rest + "?id=eq." + token["id"], {"user_id": users[1]}, direct_b, method="PATCH", expected=403)
     own_b = call(endpoint, {"symbol": "BTC_USDT"}, b)["token"]
     assert own_b["id"] != token["id"]
     for headers in [a, b]:
         workflow = call(app_base + "/api/chart-workflow", headers=headers)
         assert all(workflow[key] == [] for key in ["watchlist", "triggered", "trades", "journal"]), "Token save created trading records"
+    group_endpoint = endpoint + "/groups"
+    research = call(group_endpoint, {"name": " Research "}, a)["group"]
+    assert research["name"] == "Research"
+    separate = call(endpoint, {"symbol": "BTC", "group_id": research["id"]}, a)["token"]
+    assert separate["id"] != token["id"]
+    assert call(endpoint, {"symbol": "BTCUSDT", "group_id": research["id"]}, a)["token"]["id"] == separate["id"]
+    call(group_endpoint, {"id": research["id"], "name": "Renamed Research"}, a, method="PATCH")
+    assert any(group["name"] == "Renamed Research" for group in call(endpoint, headers=a)["groups"])
+    call(group_endpoint, {"id": research["id"], "name": "Stolen"}, b, method="PATCH", expected=404)
+    call(group_endpoint, {"id": research["id"]}, b, method="DELETE", expected=404)
+    call(endpoint, {"symbol": "ETH", "group_id": research["id"]}, b, expected=400)
+    call(rest, {"user_id": users[1], "group_id": research["id"], "symbol": "ETH_USDT"}, direct_b, expected=403)
+    group_rest = auth_base + "/rest/v1/chart_watchlist_groups"
+    call(group_rest + "?id=eq." + other_group["id"], {"user_id": users[0]}, direct_b, method="PATCH", expected=403)
+    assert call(group_rest + "?id=eq." + research["id"] + "&select=*", headers=direct_b) == []
+    assert call(endpoint, {"symbol": "H", "group_id": research["id"]}, a)["token"]["symbol"] == "H_USDT"
+    call(group_endpoint, {"id": research["id"]}, a, method="DELETE")
+    assert len(call(endpoint, headers=a)["tokens"]) == 1
+    call(group_endpoint, {"id": default_group["id"]}, a, method="DELETE", expected=400)
     call(endpoint, {"id": token["id"]}, a, method="DELETE")
     assert call(endpoint, headers=a)["tokens"] == []
     assert len(call(endpoint, headers=b)["tokens"]) == 1
-    print("PASS: token persistence; alias deduplication; no position fields or trading records; anonymous denial; two-user read/delete isolation; direct RLS and update denial.")
+    extra = call(group_endpoint, {"name": "Concurrent deletion test"}, a)["group"]
+    def remove_group(group_id):
+        try:
+            call(group_endpoint, {"id": group_id}, a, method="DELETE")
+            return 200
+        except AssertionError as error:
+            if "got 400" in str(error) and "Keep at least one watchlist" in str(error): return 400
+            raise
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = list(pool.map(remove_group, [default_group["id"], extra["id"]]))
+    assert sorted(statuses) == [200, 400]
+    remaining = call(endpoint, headers=a)["groups"]
+    assert len(remaining) == 1 and remaining[0]["id"] in [default_group["id"], extra["id"]]
+    print("PASS: persisted grouped watchlists; profile create/rename/delete; per-profile deduplication; concurrent last-profile protection; direct RLS ownership; zero trading side effects.")
+
 finally:
     for session in sessions:
         try:

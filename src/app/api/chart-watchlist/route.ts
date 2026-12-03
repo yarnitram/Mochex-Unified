@@ -2,16 +2,21 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeWatchlistToken } from "@/lib/chart/token-watchlist";
 
-const columns = "id,symbol,created_at";
+const columns = "id,symbol,created_at,group_id";
 
 export async function GET() {
   const db = await createClient();
   const { data: { user } } = await db.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { error: ensureError } = await db.rpc("ensure_chart_watchlist");
+  if (ensureError) return NextResponse.json({ error: ensureError.message }, { status: 500 });
+  const { data: groups, error: groupError } = await db.from("chart_watchlist_groups").select("id,name,created_at")
+    .eq("user_id", user.id).order("created_at", { ascending: true }).order("id");
+  if (groupError) return NextResponse.json({ error: groupError.message }, { status: 500 });
   const { data, error } = await db.from("chart_watchlist_tokens").select(columns)
     .eq("user_id", user.id).order("created_at", { ascending: true });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ tokens: data ?? [] });
+  return NextResponse.json({ tokens: data ?? [], groups: groups ?? [], user_id: user.id });
 }
 
 export async function POST(request: Request) {
@@ -21,11 +26,19 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const symbol = normalizeWatchlistToken(body?.symbol);
-    const { error } = await db.from("chart_watchlist_tokens").upsert({ user_id: user.id, symbol },
-      { onConflict: "user_id,symbol", ignoreDuplicates: true });
+    let groupId = body?.group_id;
+    if (!groupId) {
+      const { data, error } = await db.rpc("ensure_chart_watchlist");
+      if (error) throw new Error(error.message);
+      groupId = data;
+    }
+    const { data: group } = await db.from("chart_watchlist_groups").select("id").eq("user_id", user.id).eq("id", groupId).maybeSingle();
+    if (!group) throw new Error("Watchlist not found");
+    const { error } = await db.from("chart_watchlist_tokens").upsert({ user_id: user.id, symbol, group_id: groupId },
+      { onConflict: "group_id,symbol", ignoreDuplicates: true });
     if (error) throw new Error(error.message);
     const { data, error: readError } = await db.from("chart_watchlist_tokens").select(columns)
-      .eq("user_id", user.id).eq("symbol", symbol).single();
+      .eq("user_id", user.id).eq("group_id", groupId).eq("symbol", symbol).single();
     if (readError) throw new Error(readError.message);
     return NextResponse.json({ token: data });
   } catch (error) {

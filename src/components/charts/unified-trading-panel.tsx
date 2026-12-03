@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { TokenWatchlist } from "./token-watchlist";
+import { ChartWatchlist } from "./chart-watchlist";
 import { useUnifiedWorkflow } from "./unified-workflow-context";
 import { buildChartHref } from "@/lib/chart/chart-navigation";
 import { normalizeFuturesSymbol } from "@/lib/chart/futures-klines";
@@ -66,8 +66,8 @@ export function UnifiedTradingPanel({ mode, symbol, price = 0, onSelectSymbol, o
   return <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#131c27] font-mono text-[#d9e3f3]">
     {workflow.error && <p role="alert" className="m-2 rounded border border-red-500/30 p-2 text-xs text-red-300">{workflow.error}</p>}
     {mode === "list" ? <>
-      <div className="grid grid-cols-3 gap-1 border-b border-[#1f2536] p-2">{(["tokens", "watchlist", "triggered", "trades", "journal"] as const).map((name) => <button key={name} type="button" onClick={() => setTab(name)} className={`rounded px-2 py-1.5 text-[11px] capitalize ${tab === name ? "bg-[#2962ff] text-white" : "bg-[#17202b] text-[#848e9c]"}`}>{name === "tokens" ? "Tokens" : `${name === "watchlist" ? "Setups" : name} (${workflow.data[name].length})`}</button>)}</div>
-      {tab === "tokens" ? <TokenWatchlist symbol={symbol} onSelectSymbol={(savedSymbol) => { workflow.clear(); onSelectSymbol(savedSymbol); }} /> : <>
+      <div className="grid grid-cols-3 gap-1 border-b border-[#1f2536] p-2">{(["tokens", "watchlist", "triggered", "trades", "journal"] as const).map((name) => <button key={name} type="button" onClick={() => setTab(name)} className={`rounded px-2 py-1.5 text-[11px] capitalize ${tab === name ? "bg-[#2962ff] text-white" : "bg-[#17202b] text-[#848e9c]"}`}>{name === "tokens" ? "Watchlist" : `${name === "watchlist" ? "Setups" : name} (${workflow.data[name].length})`}</button>)}</div>
+      {tab === "tokens" ? <ChartWatchlist symbol={symbol} onSelectSymbol={(savedSymbol) => { workflow.clear(); onSelectSymbol(savedSymbol); }} /> : <>
       <div className="flex items-center justify-between border-b border-[#1f2536] p-2 text-xs"><span>Unified trading records</span><button type="button" onClick={() => { workflow.clear(); onReview(); }} className="text-[#b6c4ff]">+ New setup / trade</button></div>
       {workflow.data[tab].length === 0 && <p className="p-3 text-xs text-[#848e9c]">No {tab} records yet.</p>}
       {workflow.data[tab].map((record) => <button key={record.id} type="button" onClick={() => choose(record)} className="border-b border-[#1f2536] px-3 py-2 text-left hover:bg-[#212b36]"><span className="flex justify-between text-xs font-semibold"><span>{record.symbol.replace("_", "/")}</span><span className={record.side === "long" ? "text-[#00c087]" : "text-[#ff3b30]"}>{record.side.toUpperCase()}</span></span><span className="mt-1 block text-[10px] text-[#848e9c]">{record.source} · Entry {record.entry_price ?? "—"}</span></button>)}

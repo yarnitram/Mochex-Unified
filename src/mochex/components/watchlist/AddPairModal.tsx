@@ -14,6 +14,8 @@ interface AddPairModalProps {
   onClose: () => void;
   existingSymbols: string[];
   onAddSymbol: (symbol: string) => void;
+  busy?: boolean;
+  error?: string;
 }
 
 export function AddPairModal({
@@ -21,6 +23,8 @@ export function AddPairModal({
   onClose,
   existingSymbols,
   onAddSymbol,
+  busy = false,
+  error,
 }: AddPairModalProps) {
   const [search, setSearch] = useState("");
   const [catalog, setCatalog] = useState<MexcMarketSymbol[]>([]);
@@ -85,6 +89,7 @@ export function AddPairModal({
             </button>
             <button
               onClick={onClose}
+              aria-label="Close add pair"
               className="p-1 rounded text-muted hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
             >
               <X size={16} />
@@ -107,6 +112,7 @@ export function AddPairModal({
           </div>
         </div>
 
+        {error && <p role="alert" className="px-4 py-2 text-xs text-tertiary">{error}</p>}
         {/* Pairs List */}
         <div className="max-h-72 overflow-y-auto no-scrollbar divide-y divide-border/30">
           {filtered.map((item) => {
@@ -147,7 +153,8 @@ export function AddPairModal({
                   </div>
 
                   <button
-                    disabled={isAlreadyAdded}
+                    disabled={isAlreadyAdded || busy}
+                    aria-label={isAlreadyAdded ? `${item.symbol} already in watchlist` : `Add ${item.symbol} to watchlist`}
                     onClick={() => {
                       onAddSymbol(item.symbol);
                     }}

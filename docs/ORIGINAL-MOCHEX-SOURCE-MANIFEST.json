@@ -2,7 +2,7 @@
   "source_repository": "Mochex",
   "source_commit": "5642f5cb3da7f8b15aba586b558d959f94e9056e",
   "original_files": 94,
-  "unchanged_after_namespace_change": 79,
+  "unchanged_after_namespace_change": 78,
   "files": [
     {
       "path": "app/chart/page.tsx",
@@ -181,8 +181,8 @@
     {
       "path": "components/watchlist/AddPairModal.tsx",
       "original_after_namespace_sha256": "194d9219dae07fb466d3b6fd81a76758aac8d416762770f192397e5a51da0172",
-      "ported_sha256": "194d9219dae07fb466d3b6fd81a76758aac8d416762770f192397e5a51da0172",
-      "identical_after_namespace_change": true
+      "ported_sha256": "ce773d18d38b956f40d4c5a8a85839f2ff2eb1ebcfde6682e2d870f01e09c89a",
+      "identical_after_namespace_change": false
     },
     {
       "path": "lib/alerts/alerts-engine.ts",
