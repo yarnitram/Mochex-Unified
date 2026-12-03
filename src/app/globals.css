@@ -1,0 +1,230 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================
+   MOCHEX — Crypto Trading Setup Journal
+   Design tokens — indigo/violet aesthetic, light + dark modes.
+   All colors are CSS variables mapped via tailwind.config.ts.
+   Mode is controlled by a `.dark` class on <html>
+   (set before first paint by an inline script in layout).
+   ============================================================ */
+
+:root {
+  color-scheme: light;
+
+  /* Typography */
+  --font-newsreader: "Newsreader", Georgia, serif;
+  --font-plex-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --font-plex-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Surfaces (light) */
+  --ink: #1e1b2e;          /* primary text */
+  --paper: #f6f6fb;        /* page background */
+  --panel: #ffffff;        /* raised surface */
+  --panel-soft: #f0eff7;
+  --line: #e3e2ef;         /* hairline borders */
+  --line-strong: #c9c7de;
+  --text: #1e1b2e;
+  --text-muted: #6c6987;
+  --text-subtle: #8e8ba9;
+  --warning: #b45309;
+  --info: #0369a1;
+
+  /* Semantics */
+  --gain: #059669;
+  --loss: #e11d48;
+  --accent: #6d28d9;       /* violet */
+  --accent-soft: #7c3aed;
+  --accent-contrast: #ffffff;
+  --accent-weak: rgba(109, 40, 217, 0.10);
+  --warning-weak: rgba(180, 83, 9, 0.12);
+  --info-weak: rgba(3, 105, 161, 0.10);
+
+  /* Table striping */
+  --stripe: rgba(30, 27, 46, 0.02);
+
+  /* Ambient page glow */
+  --glow: rgba(124, 58, 237, 0.06);
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Surfaces (dark) */
+  --ink: #e9e7f6;
+  --paper: #0a0913;        /* near-black with violet tint */
+  --panel: #15121f;
+  --panel-soft: #100e1a;
+  --line: #272239;
+  --line-strong: #403a61;
+  --text: #e9e7f6;
+  --text-muted: #8b87a8;
+  --text-subtle: #a5a1c2;
+  --warning: #fbbf24;
+  --info: #38bdf8;
+
+  /* Semantics */
+  --gain: #34d399;
+  --loss: #fb7185;
+  --accent: #a78bfa;       /* bright violet */
+  --accent-soft: #8b5cf6;
+  --accent-contrast: #0a0913;
+  --accent-weak: rgba(139, 92, 246, 0.16);
+  --warning-weak: rgba(251, 191, 36, 0.14);
+  --info-weak: rgba(56, 189, 248, 0.14);
+
+  --stripe: rgba(255, 255, 255, 0.025);
+
+  --glow: rgba(139, 92, 246, 0.07);
+}
+
+body {
+  background: var(--paper);
+  color: var(--text);
+  font-family: var(--font-plex-sans), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  background-image: radial-gradient(60rem 22rem at 50% -6rem, var(--glow), transparent);
+  background-repeat: no-repeat;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Slim scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 4px;
+}
+
+/* Accent selection */
+::selection {
+  background: var(--accent-weak);
+}
+
+.hairline {
+  border: 1px solid var(--line);
+}
+
+.hairline-t {
+  border-top: 1px solid var(--line);
+}
+
+.hairline-b {
+  border-bottom: 1px solid var(--line);
+}
+
+.surface {
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+
+.surface-soft {
+  background: var(--panel-soft);
+  border: 1px solid var(--line);
+}
+
+.eyebrow {
+  color: var(--text-muted);
+  font-family: var(--font-plex-mono), ui-monospace, monospace;
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.focus-ring:focus-visible,
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Numbers: always mono + right aligned in tables */
+.num {
+  font-family: var(--font-plex-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.gain { color: var(--gain); }
+.loss { color: var(--loss); }
+.warning { color: var(--warning); }
+.info { color: var(--info); }
+
+.brand {
+  font-family: var(--font-newsreader), Georgia, serif;
+  font-style: italic;
+}
+
+.brand-gradient {
+  background-image: linear-gradient(135deg, #a78bfa 0%, #8b5cf6 50%, #6366f1 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.gain-bg { background: var(--gain); }
+.accent-btn {
+  background: var(--accent-soft);
+  color: #ffffff;
+  border-radius: 0.5rem;
+  transition: all 0.15s ease;
+}
+.accent-btn:hover {
+  filter: brightness(1.12);
+  box-shadow: 0 0 16px rgba(139, 92, 246, 0.28);
+}
+
+.btn-ghost {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 0.5rem;
+  transition: all 0.15s ease;
+}
+.btn-ghost:hover {
+  border-color: var(--line-strong);
+  background: var(--panel-soft);
+}
+
+/* Standardized Form Input / Select */
+.input-base {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.input-base::placeholder {
+  color: var(--text-muted);
+  opacity: 0.7;
+}
+.input-base:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* Standardized Card Container */
+.card-base {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+}
+
+/* Themed table striping */
+.striped tbody tr:nth-child(even) {
+  background: var(--stripe);
+}
