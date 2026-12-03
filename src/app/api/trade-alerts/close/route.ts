@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createTrade } from "@/lib/trade-ops";
 import { calculateTradePnl } from "@/lib/trade-calc";
-import { sideForTrigger } from "@/lib/types";
 import { dispatchAlertNotification } from "@/lib/notification-dispatch";
 
 export const dynamic = "force-dynamic";
@@ -58,34 +56,6 @@ async function resolveContractLeverage(symbol: string): Promise<number | null> {
   );
 }
 
-/** Resolve primary account for journal logging. */
-async function resolveAccountId(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string
-): Promise<string | null> {
-  const { data } = await supabase
-    .from("accounts")
-    .select("id")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (data) return (data as { id: string }).id;
-
-  const { data: created } = await supabase
-    .from("accounts")
-    .insert({
-      user_id: userId,
-      name: "Default",
-      broker: "Manual",
-      starting_balance: 0,
-      current_balance: 0,
-    })
-    .select("id")
-    .single();
-  return created ? (created as { id: string }).id : null;
-}
-
 /**
  * POST /api/trade-alerts/close
  * Close an active trade alert, compute realized PnL, write to Journal trades table, and notify.
@@ -120,7 +90,7 @@ export async function POST(request: Request) {
   if (!alertId) {
     return NextResponse.json({ error: "alert_id is required" }, { status: 400 });
   }
-  if (exitPrice == null || exitPrice <= 0) {
+  if (exitPrice == null || !Number.isFinite(exitPrice) || exitPrice <= 0) {
     return NextResponse.json({ error: "Valid exit price is required" }, { status: 400 });
   }
 
@@ -135,6 +105,15 @@ export async function POST(request: Request) {
   if (fetchErr || !alertRow) {
     return NextResponse.json({ error: "Trade alert not found" }, { status: 404 });
   }
+
+  const closedResult = async () => {
+    const { data: closed } = await supabase.from("trade_alerts").select("*").eq("id", alertId).eq("user_id", user.id).single();
+    const { data: journal } = await supabase.from("trades").select("id").eq("source_trade_alert_id", alertId).maybeSingle();
+    return NextResponse.json({ ok: true, alreadyClosed: true, journalLogged: !!journal, journalId: journal?.id ?? null,
+      realizedPnlUsd: closed?.realized_pnl_usd, realizedPnlPct: closed?.realized_pnl_pct });
+  };
+  if (alertRow.status === "closed") return closedResult();
+  if (!["manual_close", "tp_hit", "sl_hit"].includes(closedReason)) return NextResponse.json({ error: "Invalid close reason" }, { status: 400 });
 
   const entry = alertRow.entry_price ?? alertRow.fired_price;
 
@@ -170,73 +149,13 @@ export async function POST(request: Request) {
     leverage: lev,
   };
 
-  let { error: updateErr } = await supabase
-    .from("trade_alerts")
-    .update(updatePayload)
-    .eq("id", alertId)
-    .eq("user_id", user.id);
-
-  if (updateErr && (updateErr.message.includes("leverage") || updateErr.code === "PGRST204" || updateErr.code === "42703")) {
-    delete updatePayload.leverage;
-    const retry = await supabase
-      .from("trade_alerts")
-      .update(updatePayload)
-      .eq("id", alertId)
-      .eq("user_id", user.id);
-    updateErr = retry.error;
-  }
-
-  if (updateErr) {
-    return NextResponse.json({ error: updateErr.message }, { status: 400 });
-  }
-
-  // Log to Journal (trades table)
-  let journalLogged = false;
-  try {
-    const accountId = await resolveAccountId(supabase, user.id);
-    if (accountId && entry != null && entry > 0) {
-      const side = sideForTrigger(alertRow.trigger_direction, alertRow);
-      const margin = alertRow.margin_usd ?? 1;
-      const notional = margin * lev;
-      const size = notional / entry;
-
-      const reasonLabel =
-        closedReason === "tp_hit"
-          ? "TP Hit"
-          : closedReason === "sl_hit"
-          ? "SL Hit"
-          : "Manual Close";
-
-      await createTrade(supabase, {
-        account_id: accountId,
-        symbol: alertRow.symbol,
-        direction: side,
-        size,
-        entry_price: entry,
-        exit_price: exitPrice,
-        stop_price: alertRow.stop_loss,
-        fees: 0,
-        entry_time: alertRow.fired_at || alertRow.created_at || closedAt,
-        exit_time: closedAt,
-        tags: [reasonLabel],
-        post_trade_review: [
-          `Closed via Trade Alert (${reasonLabel}).`,
-          `Entry: ${entry} | Exit: ${exitPrice}`,
-          `Margin: $${margin} | Leverage: ${lev}x`,
-          pnl.realizedPnlUsd != null
-            ? `PnL: $${pnl.realizedPnlUsd.toFixed(2)} (${(pnl.realizedPnlPct! * 100).toFixed(2)}%)`
-            : "",
-          closeNotes ? `Notes: ${closeNotes}` : "",
-        ]
-          .filter(Boolean)
-          .join("\n"),
-        leverage: lev,
-      });
-      journalLogged = true;
-    }
-  } catch (err) {
-    console.error("Failed to write to journal trades table:", err);
-  }
+  const { data: updated, error: updateErr } = await supabase.from("trade_alerts").update(updatePayload)
+    .eq("id", alertId).eq("user_id", user.id).eq("status", "active").select("id").maybeSingle();
+  if (updateErr) return NextResponse.json({ error: updateErr.message }, { status: 400 });
+  if (!updated) return closedResult();
+  // The database trigger inserts the linked journal row in this same transaction.
+  const { data: journal } = await supabase.from("trades").select("id").eq("source_trade_alert_id", alertId).single();
+  const journalLogged = !!journal;
 
   // Announce / Notification
   try {
@@ -268,6 +187,7 @@ export async function POST(request: Request) {
   return NextResponse.json({
     ok: true,
     journalLogged,
+    journalId: journal?.id ?? null,
     realizedPnlUsd: pnl.realizedPnlUsd,
     realizedPnlPct: pnl.realizedPnlPct,
   });

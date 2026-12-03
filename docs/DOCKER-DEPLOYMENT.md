@@ -6,7 +6,7 @@ This repository packages the Mochex Unified **web app**, optional alert watcher,
 
 For a web-only check on a development PC, copy `deploy/docker.env.example` to the ignored `deploy/docker.env`, set `NEXT_PUBLIC_SUPABASE_URL` to the isolated test API URL, and set its public anon key. Stop any process already listening on port 3015, then run `docker compose --env-file deploy/docker.env -f compose.yaml build web` and `docker compose --env-file deploy/docker.env -f compose.yaml up -d web`. Open `http://localhost:3015/login`; use `docker compose --env-file deploy/docker.env -f compose.yaml ps` to check health. Rebuild when either public setting changes because Next.js embeds it during build. Placeholder settings can verify page rendering and public market data only; sign-in needs a running isolated Supabase backend. When Supabase runs on Docker Desktop's host and the browser URL is `http://127.0.0.1:54321`, set `SUPABASE_SERVER_URL=http://host.docker.internal:54321` so the app container reaches the same stack. Leave the override empty when the public URL is reachable from both browser and container.
 
-**Release status:** deployment files are prepared, but Phase 4 is blocked by the database/RLS, trade-close idempotency, and signed-in workflow gates in [PHASE-4-RELEASE-REVIEW.md](PHASE-4-RELEASE-REVIEW.md). A `npm audit --omit=dev` check also reported four production dependency advisories (one critical, three high) on the current lockfile; review and resolve these before production. Do not connect production users or data until those gates pass.
+**Release status:** the local database ownership checks, atomic/idempotent closes, and signed-in chart-to-journal journey now pass; see [UNIFIED-CHART-WORKFLOW-SPEC.md](UNIFIED-CHART-WORKFLOW-SPEC.md). Full production release review, inherited route scope, dependency review, and backup/restore acceptance remain open. Local verification does not constitute a VPS production deployment.
 
 ## What the owner needs to provide
 
@@ -28,6 +28,10 @@ SITE_URL=https://app.example.com
 Replace both domains with the owner's DNS names. Allow `https://app.example.com/auth/callback` in the Supabase Auth redirect configuration. Configure SMTP, generated keys, persistent database/Storage paths, and backups following the upstream guide. **Bind the official `api-gw` port 8000 to `127.0.0.1`** (rather than all interfaces) so only Caddy reaches it. Bind any published Postgres/pooler ports to loopback or remove those mappings if external database access is unnecessary. Do not publish Studio through Caddy; `deploy/Caddyfile` forwards only Auth, REST, Storage, and Realtime API paths.
 
 The upstream `self-hosted/v0.8.6` Compose service is named `api-gw` and publishes `${API_GW_HTTP_PORT:-${KONG_HTTP_PORT:-8000}}:8000/tcp`. Change that host-side binding to `127.0.0.1:${API_GW_HTTP_PORT:-${KONG_HTTP_PORT:-8000}}:8000/tcp` in the installed upstream release. Recheck this service name and mapping whenever upgrading Supabase.
+
+## Apply the application schema
+
+On a fresh isolated database, apply `supabase/consolidated_schema.sql`, then `supabase/migrations/034_price_alarms.sql`, then `supabase/migrations/20261203154426_unified_chart_workflow.sql`, with `psql -v ON_ERROR_STOP=1 -f <file>` through the stack's private database connection. On an existing database at migration 034, apply only the new timestamped workflow migration. Apply it before deploying the chart-workflow app version: closing a trade now relies on its atomic journal trigger. Verify the isolated workflow checks before promoting the same reviewed migration to a backed-up production database.
 
 ## Configure and start the app
 
@@ -58,6 +62,6 @@ curl -f https://api.example.com/auth/v1/health
 docker compose --env-file deploy/docker.env -f compose.yaml logs --tail=100 web
 ```
 
-Replace the domains. Apply and verify this repository's schema/migrations on an **isolated** Supabase stack before promoting to production. Test two-user RLS, the sample watchlist-to-journal journey, chart interactions, and the Phase 4 operator walkthrough. Back up both the database and Storage, then test a restore. Never use `docker compose down -v` or Supabase's `reset.sh` on a stack with data.
+Replace the domains. Apply and verify this repository's schema/migrations on an **isolated** Supabase stack before promoting to production. Test two-user RLS, the sample watchlist-to-journal journey, chart interactions, and the signed-in workflow acceptance checks. Back up both the database and Storage, then test a restore. Never use `docker compose down -v` or Supabase's `reset.sh` on a stack with data.
 
 For updates, pull a reviewed app commit, rerun tests/typecheck/build, rebuild `web`, then recreate only the app services. Upgrade the official Supabase stack using its own [update procedure](https://supabase.com/docs/guides/self-hosting/updating), after a backup and release-note review.

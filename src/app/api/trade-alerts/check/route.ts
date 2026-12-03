@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createTrade } from "@/lib/trade-ops";
 import { detectHits, levelLabel, type HitLevel } from "@/lib/sl-tp";
 import { sideForTrigger, type TradeAlert } from "@/lib/types";
 import { dispatchAlertNotification } from "@/lib/notification-dispatch";
@@ -151,9 +150,6 @@ export async function POST() {
     return NextResponse.json({ ok: true, checked: 0, hits: [], priceError: true });
   }
 
-  // Resolve the journal account once; every entry lands on the default one.
-  const accountId = await resolveAccountId(supabase, user.id);
-
   const hits: { symbol: string; level: HitLevel; price: number }[] = [];
   const leverages = await fetchContractLeverages();
 
@@ -225,6 +221,7 @@ export async function POST() {
           leverage: lev,
         })
         .eq("id", row.id)
+        .eq("status", "active")
         .is(column, null)
         .select("id");
 
@@ -232,9 +229,7 @@ export async function POST() {
 
       hits.push({ symbol: row.symbol, level, price });
       await announce(supabase, user.id, row, level, price);
-      if (accountId) {
-        await logToJournal(supabase, accountId, row, level, price, lev, pnlUsd, pnlPct).catch(() => {});
-      }
+      // The close trigger journals this claimed transition atomically.
     }
   }
 
@@ -267,93 +262,4 @@ async function announce(
   } catch {
     // The hit is still recorded and journaled even if notification fails.
   }
-}
-
-/** The account journals land on: the user's first, created if none exists. */
-async function resolveAccountId(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string
-): Promise<string | null> {
-  const { data } = await supabase
-    .from("accounts")
-    .select("id")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (data) return (data as { id: string }).id;
-
-  const { data: created } = await supabase
-    .from("accounts")
-    .insert({
-      user_id: userId,
-      name: "Default",
-      broker: "Manual",
-      starting_balance: 0,
-      current_balance: 0,
-    })
-    .select("id")
-    .single();
-  return created ? (created as { id: string }).id : null;
-}
-
-/**
- * Write the hit plan into the Journal as a new CLOSED trade with realized PnL.
- */
-async function logToJournal(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  accountId: string,
-  row: TradeAlert,
-  level: HitLevel,
-  hitPrice: number,
-  effectiveLeverage: number,
-  pnlUsd?: number | null,
-  pnlPct?: number | null
-): Promise<void> {
-  const entry = row.entry_price ?? hitPrice;
-  const leverage = effectiveLeverage > 0 ? effectiveLeverage : 1;
-  const size = entry > 0 ? ((row.margin_usd ?? 1) * leverage) / entry : 0;
-  const nowIso = new Date().toISOString();
-
-  const direction = sideForTrigger(row.trigger_direction, row);
-
-  await createTrade(supabase, {
-    account_id: accountId,
-    symbol: row.symbol,
-    direction,
-    size,
-    entry_price: entry,
-    exit_price: hitPrice,
-    stop_price: row.stop_loss,
-    fees: 0,
-    entry_time: row.fired_at || row.created_at || nowIso,
-    exit_time: nowIso,
-    tags: [level === "sl" ? "SL Hit" : "TP Hit"],
-    post_trade_review: reviewNote(row, level, hitPrice, entry, size, leverage, pnlUsd, pnlPct),
-    leverage,
-  });
-}
-
-/** Human-readable context attached to the auto-created journal entry. */
-function reviewNote(
-  row: TradeAlert,
-  level: HitLevel,
-  hitPrice: number,
-  entry: number,
-  size: number,
-  leverage: number,
-  pnlUsd?: number | null,
-  pnlPct?: number | null
-): string {
-  const lines = [
-    `Auto-closed: ${levelLabel(level)} hit at ${hitPrice}.`,
-    `Entry ${entry} · size ${size.toFixed(6)} · margin $${row.margin_usd ?? 1} · ${leverage}x`,
-  ];
-  if (pnlUsd != null && pnlPct != null) {
-    lines.push(`Realized PnL: $${pnlUsd.toFixed(2)} (${(pnlPct * 100).toFixed(2)}%)`);
-  }
-  if (row.stop_loss != null) lines.push(`Stop-loss: ${row.stop_loss}`);
-  if (row.take_profit != null) lines.push(`Take-profit: ${row.take_profit}`);
-  if (row.notes) lines.push(`Original note: ${row.notes}`);
-  return lines.join("\n");
 }

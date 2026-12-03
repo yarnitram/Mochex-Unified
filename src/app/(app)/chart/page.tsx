@@ -33,6 +33,7 @@ export default async function ChartIndexPage({ searchParams }: Props) {
   return (
     <ChartWorkspaceClient key={`${context.symbol}:${context.interval}:${context.recordId ?? ""}`}
       symbol={context.symbol} initialInterval={context.interval} preferLinkedMarket={!!context.source}
+      context={context}
       returnHref={context.returnHref ?? "/watchlist"} returnLabel={context.returnLabel ?? "Watchlist"} />
   );
 }

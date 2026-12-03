@@ -1,5 +1,7 @@
 "use client";
 import { terminalFetch as fetch } from "@/mochex/lib/terminal-fetch";
+import { useUnifiedWorkflow } from "@/components/charts/unified-workflow-context";
+import { UnifiedTradingPanel } from "@/components/charts/unified-trading-panel";
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
@@ -142,7 +144,14 @@ export function RightSidebar({
   onToggleIndicator,
   onToggleIndicatorVisibility,
 }: RightSidebarProps) {
+  const workflow = useUnifiedWorkflow();
   const [activeTab, setActiveTab] = useState<"watchlist" | "trade" | "dom" | "alerts" | "objects" | "hot">("watchlist");
+  useEffect(() => {
+    const open = () => setActiveTab("trade");
+    window.addEventListener("unified:record-trade", open);
+    return () => window.removeEventListener("unified:record-trade", open);
+  }, []);
+  useEffect(() => { if (workflow?.selected) setActiveTab("trade"); }, [workflow?.selected?.id]);
   const [searchQuery, setSearchQuery] = useState("");
   const [isAddPairOpen, setIsAddPairOpen] = useState(false);
   const [isListDropdownOpen, setIsListDropdownOpen] = useState(false);
@@ -1179,8 +1188,8 @@ export function RightSidebar({
               <button
                 onClick={() => {
                   window.dispatchEvent(
-                    new CustomEvent("mochex:open-paper-trade", {
-                      detail: { side: activeToast.strategyOrderSide === "long" ? "buy" : "sell" },
+                    new CustomEvent("unified:record-trade", {
+                      detail: { symbol: selectedSymbol, side: activeToast.strategyOrderSide },
                     })
                   );
                   setActiveToast(null);
@@ -1192,7 +1201,7 @@ export function RightSidebar({
                 }`}
               >
                 <Zap size={12} />
-                <span>Paper Trade: {activeToast.strategyOrderSide.toUpperCase()}</span>
+                <span>Review trade: {activeToast.strategyOrderSide.toUpperCase()}</span>
               </button>
               <button
                 onClick={() => {
@@ -1306,7 +1315,10 @@ export function RightSidebar({
         </button>
       </div>
 
-      {activeTab === "trade" ? (
+      {workflow && (activeTab === "watchlist" || activeTab === "trade") ? (
+        <UnifiedTradingPanel mode={activeTab === "watchlist" ? "list" : "trade"} symbol={selectedSymbol} price={currentPrice}
+          onSelectSymbol={onSelectSymbol} onReview={() => setActiveTab("trade")} />
+      ) : activeTab === "trade" ? (
         <div className="flex-1 flex flex-col overflow-hidden font-mono text-xs">
           {/* Paper Account Equity Header */}
           <div className="px-3 py-2 border-b border-border bg-surface-container-low flex flex-col gap-1.5">
@@ -1786,8 +1798,13 @@ export function RightSidebar({
         <DepthOfMarketTape
           symbol={selectedSymbol}
           currentPrice={currentPrice}
-          openOrders={paperAccount.orders}
+          recordingMode={!!workflow}
+          openOrders={workflow ? [] : paperAccount.orders}
           onExecutePaperOrder={(order) => {
+            if (workflow) {
+              window.dispatchEvent(new CustomEvent("unified:record-trade", { detail: { order } }));
+              return;
+            }
             const mark = currentPriceRef.current || currentPrice;
             const res = placePaperOrder(paperAccountRef.current, order, mark, Date.now());
             savePaperAccount(res.state);

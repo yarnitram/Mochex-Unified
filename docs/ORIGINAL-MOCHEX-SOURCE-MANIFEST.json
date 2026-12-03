@@ -2,12 +2,12 @@
   "source_repository": "Mochex",
   "source_commit": "5642f5cb3da7f8b15aba586b558d959f94e9056e",
   "original_files": 94,
-  "unchanged_after_namespace_change": 81,
+  "unchanged_after_namespace_change": 79,
   "files": [
     {
       "path": "app/chart/page.tsx",
       "original_after_namespace_sha256": "ee43254139cc8846b589e8e19523d1a65be7c302dc43730f751ebc94417eb744",
-      "ported_sha256": "72e203206139d3fec5bcf8165e0b98582ccebf5e8c14535f630ce1909e6049ce",
+      "ported_sha256": "5e68776993642043e9cb69e2196911f67c23831f4a63047130bbada296087738",
       "identical_after_namespace_change": false
     },
     {
@@ -61,8 +61,8 @@
     {
       "path": "components/chart/TradingViewContainer.tsx",
       "original_after_namespace_sha256": "00a0d8496a5bd386650328abc3fc6233ad36f090660dcc33c77bac3de4461cbb",
-      "ported_sha256": "00a0d8496a5bd386650328abc3fc6233ad36f090660dcc33c77bac3de4461cbb",
-      "identical_after_namespace_change": true
+      "ported_sha256": "f168394e033ff7b81495d57eb90693f5516232e19ba7c778f74a2a17f62cb081",
+      "identical_after_namespace_change": false
     },
     {
       "path": "components/mobile/MobileBottomNav.tsx",
@@ -85,8 +85,8 @@
     {
       "path": "components/terminal/DepthOfMarketTape.tsx",
       "original_after_namespace_sha256": "e474faffc42c13664caac1cd0ca935c0b4f4324189bad33f3cf1ecc75dd3a0d0",
-      "ported_sha256": "e474faffc42c13664caac1cd0ca935c0b4f4324189bad33f3cf1ecc75dd3a0d0",
-      "identical_after_namespace_change": true
+      "ported_sha256": "e540f9ec0607b4ea32821439007441bda91337fcd52af83e3140e805d5df716a",
+      "identical_after_namespace_change": false
     },
     {
       "path": "components/terminal/drawing-icons.tsx",
@@ -139,7 +139,7 @@
     {
       "path": "components/terminal/RightSidebar.tsx",
       "original_after_namespace_sha256": "3f84140b9344125c0a79d882a61cbc4892dcd54aacb9bce53d39d1a505dbba64",
-      "ported_sha256": "0b6a0915ce61e9c645db838c5db8e5d28f1bf0c3a3721fc5978acdb26fe969a9",
+      "ported_sha256": "0c0fbdbc789cef643728e982ca53582f31e14ee9dab4706eec5205e1fabdf7f6",
       "identical_after_namespace_change": false
     },
     {

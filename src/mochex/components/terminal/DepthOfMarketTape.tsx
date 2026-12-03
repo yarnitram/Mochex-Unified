@@ -13,7 +13,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { mexcWsManager } from "@/mochex/lib/mexc/websocket";
-import { DepthLevel, MexcDealItem, MexcDepthData } from "@/mochex/lib/mexc/types";
+import { MexcDealItem, MexcDepthData } from "@/mochex/lib/mexc/types";
 import { PaperLimitOrder, PaperOrderInput } from "@/mochex/lib/trading/paper-trading-engine";
 import {
   classifyTradeSize,
@@ -28,6 +28,7 @@ import {
 interface DepthOfMarketTapeProps {
   symbol: string;
   currentPrice?: number;
+  recordingMode?: boolean;
   openOrders?: PaperLimitOrder[];
   onExecutePaperOrder?: (order: PaperOrderInput) => void;
   onCancelPaperOrder?: (orderId: string) => void;
@@ -35,7 +36,8 @@ interface DepthOfMarketTapeProps {
 
 export function DepthOfMarketTape({
   symbol,
-  currentPrice = 68420.5,
+  currentPrice = 0,
+  recordingMode = false,
   openOrders = [],
   onExecutePaperOrder,
   onCancelPaperOrder,
@@ -71,36 +73,9 @@ export function DepthOfMarketTape({
     isAudioEnabledRef.current = isAudioEnabled;
   }, [isAudioEnabled]);
 
-  // Initial synthetic baseline depth
+  // Show only real exchange depth; reset subscriptions when the symbol changes.
   useEffect(() => {
-    const base = currentPrice || 68420;
-    const initialAsks: DepthLevel[] = [
-      { price: base + 2.5, amount: 0.954, total: 0.954 },
-      { price: base + 2.0, amount: 1.250, total: 2.204 },
-      { price: base + 1.6, amount: 0.720, total: 2.924 },
-      { price: base + 1.2, amount: 2.115, total: 5.039 },
-      { price: base + 0.9, amount: 1.423, total: 6.462 },
-      { price: base + 0.6, amount: 0.512, total: 6.974 },
-      { price: base + 0.4, amount: 3.450, total: 10.424 },
-      { price: base + 0.2, amount: 4.810, total: 15.234 },
-    ];
-    const initialBids: DepthLevel[] = [
-      { price: base - 0.2, amount: 3.240, total: 3.240 },
-      { price: base - 0.4, amount: 2.132, total: 5.372 },
-      { price: base - 0.7, amount: 1.811, total: 7.183 },
-      { price: base - 1.0, amount: 2.945, total: 10.128 },
-      { price: base - 1.4, amount: 1.450, total: 11.578 },
-      { price: base - 1.8, amount: 3.650, total: 15.228 },
-      { price: base - 2.2, amount: 0.880, total: 16.108 },
-      { price: base - 2.6, amount: 2.150, total: 18.258 },
-    ];
-
-    setDepth({
-      symbol,
-      asks: initialAsks,
-      bids: initialBids,
-      timestamp: Date.now(),
-    });
+    setDepth({ symbol, asks: [], bids: [], timestamp: Date.now() });
     setTapeDeals([]);
     setCvd({
       buyVolume: 0,
@@ -145,7 +120,7 @@ export function DepthOfMarketTape({
       mexcWsManager.unsubscribeDepth(depthChannel);
       mexcWsManager.unsubscribeDeals(dealsChannel);
     };
-  }, [symbol, currentPrice]);
+  }, [symbol]);
 
   // Process DOM summary
   const domSummary = useMemo(() => {
@@ -286,7 +261,7 @@ export function DepthOfMarketTape({
                 <div
                   key={`ask-${ask.price}`}
                   onClick={(e) => handleLevelClick(ask.price, "sell", e.shiftKey)}
-                  title={`Click to place Limit SELL @ $${ask.price.toFixed(2)} (Shift+Click for Market)`}
+                  title={recordingMode ? `Review SHORT @ $${ask.price.toFixed(2)}` : `Click to place Paper Limit SELL @ $${ask.price.toFixed(2)}`}
                   className="relative grid grid-cols-12 px-3 py-0.5 hover:bg-tertiary/10 cursor-pointer transition-colors group"
                 >
                   {/* Heatmap Bar */}
@@ -350,7 +325,7 @@ export function DepthOfMarketTape({
                 <div
                   key={`bid-${bid.price}`}
                   onClick={(e) => handleLevelClick(bid.price, "buy", e.shiftKey)}
-                  title={`Click to place Limit BUY @ $${bid.price.toFixed(2)} (Shift+Click for Market)`}
+                  title={recordingMode ? `Review LONG @ $${bid.price.toFixed(2)}` : `Click to place Paper Limit BUY @ $${bid.price.toFixed(2)}`}
                   className="relative grid grid-cols-12 px-3 py-0.5 hover:bg-secondary/10 cursor-pointer transition-colors group"
                 >
                   {/* Heatmap Bar */}
@@ -398,7 +373,7 @@ export function DepthOfMarketTape({
               <span className="text-secondary font-bold">
                 Bids: {domSummary.bidDepthTotal.toFixed(2)}
               </span>
-              <span className="text-[9px] text-outline">Click row to place Limit order</span>
+              <span className="text-[9px] text-outline">{recordingMode ? "Click row to review a trade" : "Click row for Paper Limit order"}</span>
               <span className="text-tertiary font-bold">
                 Asks: {domSummary.askDepthTotal.toFixed(2)}
               </span>

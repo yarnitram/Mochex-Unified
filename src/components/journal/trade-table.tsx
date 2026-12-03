@@ -109,6 +109,7 @@ export function TradeTable({
             return (
               <tr
                 key={t.id}
+                id={`record-${t.id}`}
                 onClick={() => onRowClick(t)}
                 className="cursor-pointer hover:bg-panel-soft/50 transition-colors hairline-b"
               >

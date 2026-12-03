@@ -1,6 +1,6 @@
 import { FUTURES_INTERVALS, normalizeFuturesSymbol, type FuturesInterval } from "./futures-klines";
 
-export type ChartSource = "watchlist" | "triggered" | "trade" | "closed-trade";
+export type ChartSource = "watchlist" | "triggered" | "trade" | "closed-trade" | "journal";
 
 export interface ChartContext {
   symbol: string;
@@ -16,6 +16,7 @@ const sourceRoutes: Record<ChartSource, { path: string; tab: string; label: stri
   triggered: { path: "/watchlist", tab: "triggered", label: "Back to triggered setup" },
   trade: { path: "/trades", tab: "active", label: "Back to active trade" },
   "closed-trade": { path: "/trades", tab: "closed", label: "Back to closed trade" },
+  journal: { path: "/journal", tab: "active", label: "Back to journal entry" },
 };
 
 function isSource(value: string | null): value is ChartSource {

@@ -140,11 +140,11 @@ export default function WorkstationPage({ initialSymbol = "BTC_USDT", initialInt
 
   // Market metrics tape
   const [marketStats, setMarketStats] = useState({
-    price: 68420.5,
-    change: 3.42,
-    high: 69120.0,
-    low: 67200.0,
-    volume: 42819.5,
+    price: 0,
+    change: 0,
+    high: 0,
+    low: 0,
+    volume: 0,
   });
 
   // Cached bars for replay and indicator sandbox
@@ -185,6 +185,11 @@ export default function WorkstationPage({ initialSymbol = "BTC_USDT", initialInt
 
   // Mobile navigation state
   const [mobileScreen, setMobileScreen] = useState<"chart" | "watchlist" | "depth" | "draw" | "studio">("chart");
+  useEffect(() => {
+    const reviewTrade = () => { setIsSidebarOpen(true); setMobileScreen("watchlist"); };
+    window.addEventListener("unified:record-trade", reviewTrade);
+    return () => window.removeEventListener("unified:record-trade", reviewTrade);
+  }, []);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
 
   // Load preferences from localStorage on mount

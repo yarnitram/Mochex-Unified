@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { useUnifiedWorkflow } from "@/components/charts/unified-workflow-context";
 import { CandlestickBar } from "@/mochex/lib/mexc/types";
 import { mexcClient } from "@/mochex/lib/mexc/client";
 import { mexcWsManager } from "@/mochex/lib/mexc/websocket";
@@ -327,6 +328,21 @@ export function TradingViewContainer({
   const [hasLibrary, setHasLibrary] = useState(false);
   const [bars, setBars] = useState<CandlestickBar[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const workflow = useUnifiedWorkflow();
+  const selectedRecord = workflow?.selected?.symbol.replaceAll("_", "") === symbol.replaceAll("_", "") ? workflow.selected : null;
+  useEffect(() => {
+    const series = candleSeriesRef.current;
+    if (!series || isLoading || !selectedRecord) return;
+    const lines = [
+      { price: selectedRecord.entry_price, title: "ENTRY", color: "#b6c4ff" },
+      { price: selectedRecord.stop_loss, title: "STOP", color: "#ff3b30" },
+      { price: selectedRecord.take_profit, title: "TARGET", color: "#00c087" },
+      { price: selectedRecord.exit_price, title: "EXIT", color: "#f5ac37" },
+    ].filter((line) => line.price != null && line.price > 0).map((line) => series.createPriceLine({
+      price: line.price!, title: line.title, color: line.color, lineWidth: 2, lineStyle: LineStyle.Dashed, axisLabelVisible: true,
+    }));
+    return () => { for (const line of lines) { try { series.removePriceLine(line); } catch {} } };
+  }, [selectedRecord?.id, selectedRecord?.entry_price, selectedRecord?.stop_loss, selectedRecord?.take_profit, selectedRecord?.exit_price, isLoading, symbol]);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [canLoadMoreHistory, setCanLoadMoreHistory] = useState(true);
   const [activeQuickRange, setActiveQuickRange] = useState<string | null>(null);
@@ -7751,7 +7767,7 @@ const renderFixedRangeVolumeProfile = useCallback(
             <button
               onClick={() => {
                 window.dispatchEvent(
-                  new CustomEvent("mochex:execute-paper-order", {
+                  new CustomEvent("unified:record-trade", {
                     detail: {
                       order: {
                         symbol,
@@ -7764,15 +7780,15 @@ const renderFixedRangeVolumeProfile = useCallback(
                   })
                 );
               }}
-              title="1-Click Paper Market Buy / Long ($1,000 Margin · 5x)"
+              title="Review a recorded long trade"
               className="px-1.5 py-0.5 rounded bg-[#00c087]/20 hover:bg-[#00c087] text-[#00c087] hover:text-[#06121c] border border-[#00c087]/40 text-[10px] font-bold transition-colors cursor-pointer"
             >
-              BUY MKT
+              RECORD LONG
             </button>
             <button
               onClick={() => {
                 window.dispatchEvent(
-                  new CustomEvent("mochex:execute-paper-order", {
+                  new CustomEvent("unified:record-trade", {
                     detail: {
                       order: {
                         symbol,
@@ -7785,10 +7801,10 @@ const renderFixedRangeVolumeProfile = useCallback(
                   })
                 );
               }}
-              title="1-Click Paper Market Sell / Short ($1,000 Margin · 5x)"
+              title="Review a recorded short trade"
               className="px-1.5 py-0.5 rounded bg-[#ff3b30]/20 hover:bg-[#ff3b30] text-[#ff3b30] hover:text-white border border-[#ff3b30]/40 text-[10px] font-bold transition-colors cursor-pointer"
             >
-              SELL MKT
+              RECORD SHORT
             </button>
           </div>
 
@@ -7894,7 +7910,7 @@ const renderFixedRangeVolumeProfile = useCallback(
                       );
                       if (orderInput) {
                         window.dispatchEvent(
-                          new CustomEvent("mochex:execute-paper-order", {
+                          new CustomEvent("unified:record-trade", {
                             detail: { order: orderInput },
                           })
                         );
@@ -7905,7 +7921,7 @@ const renderFixedRangeVolumeProfile = useCallback(
                         ? "bg-[#00c087]/20 hover:bg-[#00c087] text-[#00c087] hover:text-[#06121c] border border-[#00c087]/40"
                         : "bg-[#ff3b30]/20 hover:bg-[#ff3b30] text-[#ff3b30] hover:text-white border border-[#ff3b30]/40"
                     }`}
-                    title="Execute Paper Trade with this Position Drawing's Entry, TP & SL"
+                    title="Review a recorded trade with this drawing's Entry, TP & SL"
                   >
                     <Play size={10} />
                     <span>Trade</span>
