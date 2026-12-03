@@ -13,6 +13,8 @@ import { ArchivedTradesTab } from "./archived-trades-tab";
 import { useLivePrices, formatLastRefreshed } from "./use-live-prices";
 import { PositionCalculatorModal } from "@/components/calculator/position-calculator-modal";
 import { ChartModal } from "@/components/charts/chart-modal";
+import Link from "next/link";
+import { buildChartHref, pageForRecord } from "@/lib/chart/chart-navigation";
 import { ImageLightboxModal } from "@/components/ui/image-lightbox-modal";
 import { playTpSound, playSlSound } from "@/lib/audio";
 import { detectHits } from "@/lib/sl-tp";
@@ -39,6 +41,8 @@ interface Props {
   initialAlerts: TradeAlert[];
   refreshIntervalSec?: number;
   webhookSecret?: string;
+  initialTab?: "active" | "closed";
+  focusId?: string | null;
 }
 
 const SORT_KEY = "mochex:trades-sort";
@@ -266,11 +270,12 @@ function saveCols(cols: Record<ColKey, boolean>) {
   }
 }
 
-export function TradesClient({ initialAlerts, refreshIntervalSec = 10, webhookSecret = "" }: Props) {
+export function TradesClient({ initialAlerts, refreshIntervalSec = 10, webhookSecret = "", initialTab = "active", focusId = null }: Props) {
   const { onAlertChange } = useRealtimeAlerts();
   const [alerts, setAlerts] = useState<TradeAlert[]>(initialAlerts);
   const [archivedAlerts, setArchivedAlerts] = useState<ArchivedTradeAlert[]>([]);
-  const [activeTab, setActiveTab] = useState<"active" | "closed" | "archive">("active");
+  const [activeTab, setActiveTab] = useState<"active" | "closed" | "archive">(initialTab);
+  const focusPreparedRef = useRef(false);
 
   const [sort, setSort] = useState<SortConfig>(DEFAULT_SORT);
   const [filter, setFilter] = useState("");
@@ -563,6 +568,20 @@ export function TradesClient({ initialAlerts, refreshIntervalSec = 10, webhookSe
     if (!q) return sortedAlerts;
     return sortedAlerts.filter((a) => a.symbol.toUpperCase().includes(q));
   }, [sortedAlerts, filter]);
+
+  useEffect(() => {
+    if (!focusId || focusPreparedRef.current) return;
+    if (activeTab === "active") {
+      const targetPage = pageForRecord(filteredAlerts, focusId, pageSize);
+      if (targetPage === null) return;
+      if (page !== targetPage) {
+        setPage(targetPage);
+        return;
+      }
+    }
+    focusPreparedRef.current = true;
+    requestAnimationFrame(() => document.getElementById(`record-${focusId}`)?.scrollIntoView({ block: "center" }));
+  }, [focusId, activeTab, filteredAlerts, pageSize, page]);
 
   const total = filteredAlerts.length;
   const hasPaging = Number.isFinite(pageSize);
@@ -1189,7 +1208,7 @@ export function TradesClient({ initialAlerts, refreshIntervalSec = 10, webhookSe
                     {pageAlerts.map((a) => {
                       const sym = a.symbol.toUpperCase();
                       return (
-                        <tr key={a.id} className={`hairline-b transition-colors ${selectedIds.has(a.id) ? "bg-accent/10" : "hover:bg-panel-soft/50"}`}>
+                        <tr key={a.id} id={`record-${a.id}`} className={`hairline-b transition-colors target:bg-accent/20 ${selectedIds.has(a.id) ? "bg-accent/10" : "hover:bg-panel-soft/50"}`}>
                           <td className="w-8 px-2 py-2.5 text-center" onClick={(e) => e.stopPropagation()}>
                             <input
                               type="checkbox"
@@ -1352,6 +1371,12 @@ export function TradesClient({ initialAlerts, refreshIntervalSec = 10, webhookSe
                           )}
                           <td className="px-2 py-2.5 text-right whitespace-nowrap">
                             <div className="flex items-center justify-end gap-1.5">
+                              {buildChartHref(a.symbol, "trade", a.id) && (
+                                <Link href={buildChartHref(a.symbol, "trade", a.id)!}
+                                  className="px-2 py-1 rounded text-[11px] font-mono text-accent border border-accent/20 hover:bg-accent/10">
+                                  Workspace
+                                </Link>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => setChartAlert(a)}

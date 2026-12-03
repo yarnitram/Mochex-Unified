@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { buildChartHref } from "@/lib/chart/chart-navigation";
 import { deriveTradeSide, type TriggeredWatchlistItem, type WatchlistItem, type ArchivedWatchlistItem } from "@/lib/types";
 import { cleanSymbol, fmtPx, fmtPlanPx } from "@/lib/format";
 import { getOrderTypeLabel } from "@/lib/watchlist-utils";
@@ -291,7 +293,7 @@ export function WatchlistTriggeredTab({
             const iconUrl = icons[item.symbol.toUpperCase()] || icons[sym];
 
             return (
-              <tr key={item.id} className="hover:bg-panel-soft/50 transition-colors">
+              <tr key={item.id} id={`record-${item.id}`} className="hover:bg-panel-soft/50 target:bg-accent/20 transition-colors">
                 <td className="py-3 px-3">
                   <div className="flex items-center gap-2.5">
                     <span className="flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-full">
@@ -369,6 +371,12 @@ export function WatchlistTriggeredTab({
                 </td>
                 <td className="py-3 px-3 text-right">
                   <div className="flex items-center justify-end gap-1.5">
+                    {buildChartHref(item.symbol, "triggered", item.id) && (
+                      <Link href={buildChartHref(item.symbol, "triggered", item.id)!}
+                        className="px-2 py-1 rounded text-[11px] font-mono text-accent border border-accent/20 hover:bg-accent/10">
+                        Workspace
+                      </Link>
+                    )}
                     <button
                       type="button"
                       onClick={() => onViewDetails?.(item)}

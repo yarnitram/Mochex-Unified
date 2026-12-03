@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { buildChartHref } from "@/lib/chart/chart-navigation";
 import { sideForTrigger, type TradeAlert } from "@/lib/types";
 import { ChartModal } from "@/components/charts/chart-modal";
 import { ImageLightboxModal } from "@/components/ui/image-lightbox-modal";
@@ -161,7 +163,8 @@ export function ClosedTradesTab({
             return (
               <tr
                 key={row.id}
-                className={`transition-colors ${
+                id={`record-${row.id}`}
+                className={`transition-colors target:bg-accent/20 ${
                   isSelected ? "bg-accent/10" : "hover:bg-panel-soft/50"
                 }`}
               >
@@ -248,6 +251,12 @@ export function ClosedTradesTab({
                 <td className="py-3 px-4 text-muted text-[11px]">{formatDate(row.closed_at)}</td>
                 <td className="py-3 px-4 text-right whitespace-nowrap">
                   <div className="flex items-center justify-end gap-1.5">
+                    {buildChartHref(row.symbol, "closed-trade", row.id) && (
+                      <Link href={buildChartHref(row.symbol, "closed-trade", row.id)!}
+                        className="px-2 py-1 rounded text-[11px] font-mono text-accent border border-accent/20 hover:bg-accent/10">
+                        Workspace
+                      </Link>
+                    )}
                     <button
                       type="button"
                       onClick={() => setChartItem(row)}

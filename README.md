@@ -4,7 +4,7 @@ One workspace for watchlist → triggered setups → trades → journal and anal
 
 ## Status
 
-Phase 2 chart work is in progress alongside open Phase 1 database gates. The primary navigation exposes Watchlist, Trades, Journal & Analytics, and Charts. The chart workspace has multi-pane layouts, drawings, EMA indicators, replay controls, and a Futures-only candle route. A new Supabase instance and signed-in end-to-end flows have not yet been verified. See [Phase 1](docs/PHASE-1-SPEC.md) and [Phase 2](docs/PHASE-2-SPEC.md) specifications.
+Phase 3 connected workflow work is in progress alongside open Phase 1 and 2 gates. The primary navigation exposes Watchlist, Trades, Journal & Analytics, and Charts. Watchlist and trade records now open the Futures chart workspace with a fixed return path to their originating tab and record. A new Supabase instance and signed-in end-to-end flows have not yet been verified. See [Phase 1](docs/PHASE-1-SPEC.md), [Phase 2](docs/PHASE-2-SPEC.md), and [Phase 3](docs/PHASE-3-SPEC.md) specifications.
 
 ## Source references
 

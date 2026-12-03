@@ -2,11 +2,17 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { TradesClient } from "@/components/trades/trades-client";
 import type { TradeAlert } from "@/lib/types";
+import { isChartRecordId } from "@/lib/chart/chart-navigation";
 
 export const dynamic = "force-dynamic";
 
 /** Server component to fetch fired trade alerts and pass to the client. */
-export default async function TradesPage() {
+export default async function TradesPage({ searchParams }: {
+  searchParams: Promise<{ tab?: string; focus?: string }>;
+}) {
+  const params = await searchParams;
+  const initialTab = params.tab === "closed" ? "closed" : "active";
+  const focusId = isChartRecordId(params.focus ?? null) ? params.focus : null;
   const supabase = await createClient();
   const {
     data: { user },
@@ -59,6 +65,8 @@ export default async function TradesPage() {
       initialAlerts={(data ?? []) as TradeAlert[]}
       refreshIntervalSec={refreshIntervalSec}
       webhookSecret={webhookSecret}
+      initialTab={initialTab}
+      focusId={focusId}
     />
   );
 }

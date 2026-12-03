@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { InteractiveCandlestickChart } from "./interactive-candlestick-chart";
-import { normalizeFuturesSymbol } from "@/lib/chart/futures-klines";
+import { FUTURES_INTERVALS, normalizeFuturesSymbol } from "@/lib/chart/futures-klines";
 import {
   createInitialMultiChartState,
   getVisiblePanes,
@@ -18,9 +18,13 @@ import {
 const STORAGE_KEY = "mochex-unified:chart-grid:v1";
 const layouts: GridLayoutMode[] = ["1x1", "2x1", "1x2", "2x2"];
 
-export function ChartWorkspaceClient({ symbol }: { symbol: string }) {
+export function ChartWorkspaceClient({ symbol, initialInterval = "15m", preferLinkedMarket = false }: {
+  symbol: string;
+  initialInterval?: string;
+  preferLinkedMarket?: boolean;
+}) {
   const initialSymbol = normalizeFuturesSymbol(symbol) ?? "BTC_USDT";
-  const [grid, setGrid] = useState<MultiChartWorkspaceState>(() => createInitialMultiChartState(initialSymbol, "15m"));
+  const [grid, setGrid] = useState<MultiChartWorkspaceState>(() => createInitialMultiChartState(initialSymbol, initialInterval));
   const [draftSymbols, setDraftSymbols] = useState<Record<string, string>>({});
   const [loaded, setLoaded] = useState(false);
 
@@ -30,15 +34,22 @@ export function ChartWorkspaceClient({ symbol }: { symbol: string }) {
       if (raw) {
         const saved = JSON.parse(raw) as MultiChartWorkspaceState;
         if (layouts.includes(saved.layoutMode) && Array.isArray(saved.panes) && saved.panes.length === 4) {
-          setGrid({ ...saved, panes: saved.panes.map((pane) => ({
+          const panes = saved.panes.map((pane) => ({
             ...pane,
-            symbol: normalizeFuturesSymbol(pane.symbol) ?? "BTC_USDT",
-          })) });
+            symbol: normalizeFuturesSymbol(typeof pane.symbol === "string" ? pane.symbol : "") ?? "BTC_USDT",
+            resolution: typeof pane.resolution === "string" && pane.resolution in FUTURES_INTERVALS ? pane.resolution : "15m",
+          }));
+          if (preferLinkedMarket) {
+            panes[0] = { ...panes[0], symbol: initialSymbol, resolution: initialInterval };
+            if (saved.sync?.syncSymbol) panes.forEach((pane) => { pane.symbol = initialSymbol; });
+            if (saved.sync?.syncInterval) panes.forEach((pane) => { pane.resolution = initialInterval; });
+          }
+          setGrid({ ...saved, activePaneId: preferLinkedMarket ? "pane-0" : saved.activePaneId, panes });
         }
       }
     } catch { /* Invalid local preference: use defaults. */ }
     setLoaded(true);
-  }, []);
+  }, [initialSymbol, initialInterval, preferLinkedMarket]);
 
   useEffect(() => {
     if (!loaded) return;

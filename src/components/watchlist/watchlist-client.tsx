@@ -13,6 +13,7 @@ import { WatchlistTable } from "./watchlist-table";
 import { WatchlistTriggeredTab } from "./watchlist-triggered-tab";
 import { WatchlistArchiveTab } from "./watchlist-archive-tab";
 import { exportWatchlistToCsv } from "@/lib/export-watchlist";
+import { pageForRecord } from "@/lib/chart/chart-navigation";
 import type { ColKey, SortConfig, Ticker } from "./watchlist-types";
 import {
   DEFAULT_COLS,
@@ -31,6 +32,8 @@ interface Props {
   initialArchivedItems?: ArchivedWatchlistItem[];
   initialTriggeredTableMissing?: boolean;
   refreshIntervalSec?: number;
+  initialTab?: "active" | "triggered";
+  focusId?: string | null;
 }
 
 // ---- Main component ----
@@ -41,6 +44,8 @@ export function WatchlistClient({
   initialArchivedItems = [],
   initialTriggeredTableMissing = false,
   refreshIntervalSec = 10,
+  initialTab = "active",
+  focusId = null,
 }: Props) {
   const [items, setItems] = useState<WatchlistItem[]>(initialItems);
   const [triggeredItems, setTriggeredItems] = useState<TriggeredWatchlistItem[]>(
@@ -53,8 +58,9 @@ export function WatchlistClient({
     initialTriggeredTableMissing
   );
   const [activeTab, setActiveTab] = useState<"active" | "triggered" | "archive">(
-    "active"
+    initialTab
   );
+  const focusPreparedRef = useRef(false);
 
   // ---- Add Token Modal state ----
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -198,6 +204,20 @@ export function WatchlistClient({
     if (!hasPaging) return filteredItems;
     return filteredItems.slice(safePage * pageSize, (safePage + 1) * pageSize);
   }, [filteredItems, pageSize, safePage, hasPaging]);
+
+  useEffect(() => {
+    if (!focusId || focusPreparedRef.current) return;
+    if (activeTab === "active") {
+      const targetPage = pageForRecord(filteredItems, focusId, pageSize);
+      if (targetPage === null) return;
+      if (safePage !== targetPage) {
+        setPage(targetPage);
+        return;
+      }
+    }
+    focusPreparedRef.current = true;
+    requestAnimationFrame(() => document.getElementById(`record-${focusId}`)?.scrollIntoView({ block: "center" }));
+  }, [focusId, activeTab, filteredItems, hasPaging, pageSize, safePage]);
 
   // ---- Effects: hydrate preferences after mounting ----
 

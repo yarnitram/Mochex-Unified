@@ -5,10 +5,16 @@ import type {
   WatchlistItem,
   ArchivedWatchlistItem,
 } from "@/lib/types";
+import { isChartRecordId } from "@/lib/chart/chart-navigation";
 
 export const dynamic = "force-dynamic";
 
-export default async function WatchlistPage() {
+export default async function WatchlistPage({ searchParams }: {
+  searchParams: Promise<{ tab?: string; focus?: string }>;
+}) {
+  const params = await searchParams;
+  const initialTab = params.tab === "triggered" ? "triggered" : "active";
+  const focusId = isChartRecordId(params.focus ?? null) ? params.focus : null;
   const supabase = await createClient();
   const {
     data: { user },
@@ -70,6 +76,8 @@ export default async function WatchlistPage() {
       initialArchivedItems={archived}
       initialTriggeredTableMissing={isTriggeredTableMissing}
       refreshIntervalSec={refreshIntervalSec}
+      initialTab={initialTab}
+      focusId={focusId}
     />
   );
 }

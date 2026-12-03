@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import Link from "next/link";
+import { buildChartHref } from "@/lib/chart/chart-navigation";
 import { deriveTradeSide, type WatchlistItem } from "@/lib/types";
 import {
   cleanSymbol,
@@ -122,7 +124,7 @@ export function WatchlistRow({
 
   return (
     <>
-      <tr className={`hairline-b transition-colors ${isSelected ? "bg-accent/[0.08]" : "hover:bg-panel-soft/50"}`}>
+      <tr id={`record-${item.id}`} className={`hairline-b transition-colors target:bg-accent/20 ${isSelected ? "bg-accent/[0.08]" : "hover:bg-panel-soft/50"}`}>
         {/* Selection Checkbox */}
         <td className="px-3 py-2.5 w-8 text-center">
           <input
@@ -337,6 +339,12 @@ export function WatchlistRow({
           onPointerDown={(e) => e.stopPropagation()}
         >
           <div className="flex items-center justify-end gap-1.5">
+            {buildChartHref(item.symbol, "watchlist", item.id) && (
+              <Link href={buildChartHref(item.symbol, "watchlist", item.id)!}
+                className="px-2 py-1 rounded text-[11px] font-mono font-medium text-accent border border-accent/20 hover:bg-accent/10">
+                Workspace
+              </Link>
+            )}
             <button
               type="button"
               onClick={() => setIsChartOpen(true)}
