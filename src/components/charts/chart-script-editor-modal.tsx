@@ -10,6 +10,9 @@ import {
 } from "@/lib/chart-script-engine";
 import { CandleData } from "@/app/api/mexc/kline/route";
 import { cleanSymbol } from "@/lib/format";
+import { parseSavedChartScripts, type SavedChartScript } from "@/lib/chart-indicator-library";
+
+const SAVED_SCRIPTS_KEY = "mochex-unified:saved-chart-scripts:v1";
 
 interface Props {
   isOpen: boolean;
@@ -23,6 +26,9 @@ interface Props {
 }
 
 const CHEAT_SHEET_ITEMS = [
+  { name: "calculate(bars, inputs, ta)", type: "fn", desc: "Mochex Charts line indicator entry point" },
+  { name: "ta.ema(values, period)", type: "fn", desc: "Mochex Charts EMA helper" },
+  { name: "ta.rsi(values, period)", type: "fn", desc: "Mochex Charts RSI helper" },
   { name: "close", type: "var", desc: "Array of bar closing prices" },
   { name: "open", type: "var", desc: "Array of bar opening prices" },
   { name: "high", type: "var", desc: "Array of bar highest prices" },
@@ -60,14 +66,20 @@ export function ChartScriptEditorModal({
   const [result, setResult] = useState<ExecutionResult | null>(null);
   const [showCheatSheet, setShowCheatSheet] = useState<boolean>(false);
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
+  const [scriptName, setScriptName] = useState("My indicator");
+  const [savedScripts, setSavedScripts] = useState<SavedChartScript[]>([]);
+  const [selectedScriptId, setSelectedScriptId] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
+      try { setSavedScripts(parseSavedChartScripts(localStorage.getItem(SAVED_SCRIPTS_KEY))); }
+      catch { setSavedScripts([]); }
       if (currentScript && currentScript.trim().length > 0) {
         setCode(currentScript);
       } else {
@@ -77,6 +89,7 @@ export function ChartScriptEditorModal({
       setResult(null);
       setSaveSuccess(false);
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen, currentScript]);
 
   if (!isOpen || !mounted) return null;
@@ -91,10 +104,12 @@ export function ChartScriptEditorModal({
     if (execResult.success && execResult.plots.length > 0) {
       onApplyScript(code, execResult.plots);
     }
+    return execResult;
   };
 
   const handleSaveAndRun = () => {
-    handleRun();
+    const run = handleRun();
+    if (!run.success || run.plots.length === 0) return;
     try {
       localStorage.setItem(`mochex_custom_script_${cleanSym}`, code);
       setSaveSuccess(true);
@@ -107,6 +122,34 @@ export function ChartScriptEditorModal({
   const handleClear = () => {
     onClearScript();
     setResult(null);
+  };
+
+  const saveNamedScript = () => {
+    const name = scriptName.trim();
+    if (!name || !code.trim()) return;
+    const next: SavedChartScript = { id: selectedScriptId ?? crypto.randomUUID(), name, code, updatedAt: Date.now() };
+    const all = [next, ...savedScripts.filter((item) => item.id !== next.id)].slice(0, 50);
+    try {
+      localStorage.setItem(SAVED_SCRIPTS_KEY, JSON.stringify(all));
+      setSavedScripts(all);
+      setSelectedScriptId(next.id);
+    } catch { /* Browser storage may be unavailable. */ }
+  };
+
+  const loadNamedScript = (id: string) => {
+    const saved = savedScripts.find((item) => item.id === id);
+    if (!saved) return;
+    setSelectedScriptId(saved.id);
+    setScriptName(saved.name);
+    setCode(saved.code);
+    setResult(null);
+  };
+
+  const deleteNamedScript = (id: string) => {
+    const all = savedScripts.filter((item) => item.id !== id);
+    try { localStorage.setItem(SAVED_SCRIPTS_KEY, JSON.stringify(all)); } catch {}
+    setSavedScripts(all);
+    if (selectedScriptId === id) setSelectedScriptId(null);
   };
 
   const handleTemplateSelect = (tmplName: string) => {
@@ -152,7 +195,7 @@ export function ChartScriptEditorModal({
   const lineNumbers = Array.from({ length: lineCount }, (_, i) => i + 1);
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
       <div
         className="relative w-full max-w-4xl bg-panel border border-line rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh] transition-all"
         onClick={(e) => e.stopPropagation()}
@@ -178,7 +221,7 @@ export function ChartScriptEditorModal({
                 )}
               </div>
               <p className="text-[11px] text-muted">
-                Write PineScript-equivalent formulas & indicators in real-time
+                Write plot() formulas or Mochex Charts calculate() line indicators
               </p>
             </div>
           </div>
@@ -231,6 +274,17 @@ export function ChartScriptEditorModal({
           <span className="text-[11px] text-muted font-mono hidden sm:inline">
             Press <kbd className="px-1.5 py-0.5 bg-panel-soft rounded border border-line text-text">Ctrl</kbd> + <kbd className="px-1.5 py-0.5 bg-panel-soft rounded border border-line text-text">Enter</kbd> to run
           </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-b border-line bg-panel px-5 py-2">
+          <label htmlFor="chart-script-name" className="text-xs text-muted">Script name</label>
+          <input id="chart-script-name" value={scriptName} onChange={(event) => setScriptName(event.target.value)} className="min-w-32 flex-1 rounded border border-line bg-panel-soft px-2 py-1 text-xs text-text outline-none focus:border-accent" />
+          <button type="button" onClick={saveNamedScript} className="rounded border border-accent/50 px-2 py-1 text-xs text-accent hover:bg-accent/10">Save named script</button>
+          <select aria-label="Load saved script" value={selectedScriptId ?? ""} onChange={(event) => loadNamedScript(event.target.value)} className="max-w-48 rounded border border-line bg-panel-soft px-2 py-1 text-xs text-text">
+            <option value="">Saved scripts</option>
+            {savedScripts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+          {selectedScriptId && <button type="button" onClick={() => deleteNamedScript(selectedScriptId)} className="text-xs text-loss">Delete saved</button>}
         </div>
 
         {/* Quick Reference Cheat Sheet Drawer */}

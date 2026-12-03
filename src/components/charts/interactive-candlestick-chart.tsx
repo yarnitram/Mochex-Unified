@@ -19,6 +19,7 @@ import { CandleData } from "@/app/api/mexc/kline/route";
 import { fmtPx, cleanSymbol } from "@/lib/format";
 import { ChartScriptEditorModal } from "./chart-script-editor-modal";
 import { ScriptPlot, executeChartScript } from "@/lib/chart-script-engine";
+import { CHART_INDICATORS, chartIndicatorStorageKey, parseActiveIndicatorIds } from "@/lib/chart-indicator-library";
 
 export interface TradeSetupOverlay {
   symbol: string;
@@ -124,6 +125,7 @@ export interface ChartTerminalStatus {
   drawings: Array<{ id: string; type: ChartDrawing["type"] }>;
   price: number | null;
   loading: boolean;
+  activeIndicatorIds: string[];
 }
 
 export interface ChartTerminalHandle {
@@ -137,6 +139,7 @@ export interface ChartTerminalHandle {
   exitReplay: () => void;
   selectDrawing: (id: string) => void;
   clearDrawings: () => void;
+  toggleIndicator: (id: string) => void;
 }
 
 const INTERVALS = [
@@ -407,8 +410,24 @@ export const InteractiveCandlestickChart = forwardRef<ChartTerminalHandle, Props
   const [isScriptModalOpen, setIsScriptModalOpen] = useState<boolean>(false);
   const [customScript, setCustomScript] = useState<string>("");
   const [customPlots, setCustomPlots] = useState<ScriptPlot[]>([]);
+  const [activeIndicatorIds, setActiveIndicatorIds] = useState<string[]>([]);
+  const [indicatorsLoaded, setIndicatorsLoaded] = useState(false);
+  const [indicatorPlots, setIndicatorPlots] = useState<ScriptPlot[]>([]);
   const customSeriesRefs = useRef<Array<ISeriesApi<"Line">>>([]);
   const scriptStorageKey = `mochex_custom_script_${cleanSym}`;
+  const indicatorStorageKey = chartIndicatorStorageKey(cleanSym);
+
+  useEffect(() => {
+    try { setActiveIndicatorIds(parseActiveIndicatorIds(localStorage.getItem(indicatorStorageKey))); }
+    catch { setActiveIndicatorIds([]); }
+    setIndicatorsLoaded(true);
+  }, [indicatorStorageKey]);
+
+  useEffect(() => {
+    if (!indicatorsLoaded) return;
+    try { localStorage.setItem(indicatorStorageKey, JSON.stringify(activeIndicatorIds)); }
+    catch { /* Optional browser preference. */ }
+  }, [indicatorStorageKey, activeIndicatorIds, indicatorsLoaded]);
 
   // Load saved drawings from LocalStorage
   useEffect(() => {
@@ -700,6 +719,10 @@ export const InteractiveCandlestickChart = forwardRef<ChartTerminalHandle, Props
     exitReplay,
     selectDrawing(id) { setSelectedId(id); setActiveTool("select"); },
     clearDrawings() { saveDrawings([]); setSelectedId(null); },
+    toggleIndicator(id) {
+      if (!CHART_INDICATORS.some((indicator) => indicator.id === id)) return;
+      setActiveIndicatorIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+    },
   }));
 
   useEffect(() => {
@@ -712,8 +735,21 @@ export const InteractiveCandlestickChart = forwardRef<ChartTerminalHandle, Props
       drawings: drawings.map(({ id, type }) => ({ id, type })),
       price: lastCandle?.close ?? null,
       loading,
+      activeIndicatorIds,
     });
-  }, [activeTool, activeEmas, replayIndex, replayPlaying, drawings, lastCandle, loading, onTerminalStatusChange]);
+  }, [activeTool, activeEmas, replayIndex, replayPlaying, drawings, lastCandle, loading, activeIndicatorIds, onTerminalStatusChange]);
+
+  useEffect(() => {
+    const bars = replayIndex === null ? candlesRef.current : candlesRef.current.slice(0, replayIndex + 1);
+    const plots: ScriptPlot[] = [];
+    for (const id of activeIndicatorIds) {
+      const indicator = CHART_INDICATORS.find((item) => item.id === id);
+      if (!indicator || bars.length === 0) continue;
+      const result = executeChartScript(indicator.code, bars);
+      if (result.success) plots.push(...result.plots.map((plot) => ({ ...plot, id: `${id}:${plot.id}` })));
+    }
+    setIndicatorPlots(plots);
+  }, [activeIndicatorIds, lastCandle, replayIndex]);
 
   // Initialize TradingView chart instance once on mount
   useEffect(() => {
@@ -967,17 +1003,20 @@ export const InteractiveCandlestickChart = forwardRef<ChartTerminalHandle, Props
     customSeriesRefs.current = [];
 
     // Add new series for each custom plot
-    if (customPlots && customPlots.length > 0 && !isDisposedRef.current && chartRef.current) {
-      customPlots.forEach((plot) => {
+    if (!isDisposedRef.current && chartRef.current) {
+      const oscillatorPanes = new Map<string, number>();
+      [...customPlots, ...indicatorPlots].forEach((plot) => {
         try {
           if (isDisposedRef.current || !chartRef.current) return;
+          const group = plot.id.split(":")[0];
+          if (plot.pane === "oscillator" && !oscillatorPanes.has(group)) oscillatorPanes.set(group, oscillatorPanes.size + 1);
           const series = chartRef.current.addSeries(LineSeries, {
             color: plot.color,
             lineWidth: (plot.lineWidth || 2) as 1 | 2 | 3 | 4,
             title: plot.title,
             priceLineVisible: false,
             crosshairMarkerVisible: true,
-          });
+          }, plot.pane === "oscillator" ? oscillatorPanes.get(group) : 0);
           series.setData(plot.data);
           customSeriesRefs.current.push(series);
         } catch (e) {
@@ -985,7 +1024,7 @@ export const InteractiveCandlestickChart = forwardRef<ChartTerminalHandle, Props
         }
       });
     }
-  }, [customPlots]);
+  }, [customPlots, indicatorPlots]);
 
   // Dynamically apply height changes without disposing/recreating the chart
   useEffect(() => {
