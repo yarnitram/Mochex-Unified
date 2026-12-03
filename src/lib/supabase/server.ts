@@ -4,6 +4,7 @@ import { createClient as createServiceClientJs, type SupabaseClient } from "@sup
 
 export function getSupabaseConfig() {
   const url =
+    process.env.SUPABASE_SERVER_URL ||
     process.env["NEXT_PUBLIC_SUPABASE_URL"] ||
     process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey =

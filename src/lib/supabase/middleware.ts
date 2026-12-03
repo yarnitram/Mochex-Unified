@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 export function getSupabaseConfig() {
   const url =
+    process.env.SUPABASE_SERVER_URL ||
     process.env["NEXT_PUBLIC_SUPABASE_URL"] ||
     process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey =
